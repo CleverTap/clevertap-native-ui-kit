@@ -162,7 +162,7 @@ Arrows / dots / autoscroll / loop are **carousel-level** (track the whole carous
 | Background fill | `child.style.background` |
 | Corner radius / Border | `child.style.*` |
 | On Tap | `child.actions.onClick` |
-| *(no height control)* | slides are expected to **fill the full carousel height** (§6, Decision D1) |
+| *(no height control)* | slides with no `height` **fill the full carousel height** — never wrapped (§6) |
 
 The dashboard exposes **only width** per slide. Slide height is implicit: full carousel height.
 
@@ -170,11 +170,21 @@ The dashboard exposes **only width** per slide. Slide height is implicit: full c
 
 ## 6. Slide width & height resolution
 
-- **Width** (free_flow): a slide's `width.percent` resolves against the **carousel content width**
-  (inside padding). This is a definite, bounded width — it must **not** collapse to zero.
-- **Height**: the dashboard provides no slide height, yet intends full carousel height. Slides
-  therefore fill the gallery's cross-axis extent **by default** (Decision D1). The gallery's own
-  height is set by its `aspectRatio` on the root (full-width ÷ ratio).
+**The gallery container has a resolved, bounded box.** Its `aspectRatio` (or explicit width/height)
+fixes the carousel's width *and* height before children are laid out. Slides therefore always have a
+known reference box to size against — this is what makes percent-based children valid in **every**
+mode, including `free_flow` and `free_flow_grid`.
+
+- **Width — percent resolves against the carousel content width in ALL modes.** A slide's
+  `width.percent` = `carouselContentWidth × percent / 100` (content width = root width inside
+  padding). Because the container width is resolved up front, this is a definite value — it must
+  **not** collapse to zero. The Android `free_flow` collapse is a bug (it applies a fill-fraction
+  against the LazyRow's *unbounded* main axis); the fix is to compute the child width explicitly
+  from the known carousel width, not via `fillMaxWidth(fraction)` in a scrollable row.
+- **Height — a slide with no `height` fills the full carousel height. Do NOT wrap to content.**
+  Since the container height is resolved (via `aspectRatio` on the root), a child without an
+  explicit `height` occupies the full carousel cross-axis extent. Only wrap/size to content when
+  the child declares its own `height`. (This is the decided default — see D1.)
 - **`aspectRatio` precedence**: when set on a node, it uses full available parent width and derives
   height = width ÷ ratio, overriding `width.percent`/`height.percent` (consistent with the global
   aspectRatio rule). On the gallery root this defines the carousel box.
@@ -189,30 +199,35 @@ Established by code audit + on-device verification (Android). These are the gaps
 |---|---|---|---|---|
 | 1 | 3 modes with distinct engines | ✅ | ✅ | ❌ **single `PageView` for all modes** (no mode branching) |
 | 2 | `snapping` forces full-page width | ✅ | ✅ | ⚠️ `viewportFraction = 1/itemsPerView` |
-| 3 | `free_flow` honours per-slide `% width` | ❌ **collapses to ~0** (unbounded main-axis `fillMaxWidth(frac)`→0) | ✅ (resolves vs `parentSize.width`) | ⚠️ via PageView, not a flow list |
+| 3 | per-slide `% width` resolves vs carousel width (all modes) | ❌ **collapses to ~0** (fill-fraction against unbounded LazyRow main axis) | ✅ (resolves vs `parentSize.width`) | ⚠️ via PageView, not a flow list |
 | 4 | `free_flow_grid` width = `(w−spacing)/itemsPerView` | ✅ | ✅ | ❌ not implemented |
-| 5 | flow-mode slide height fills carousel by default | ❌ wraps content unless explicit height | ❌ wraps unless explicit height | ❌ n/a |
+| 5 | slide with no `height` fills carousel height (never wraps) | ❌ wraps content | ❌ wraps content | ❌ n/a |
 | 6 | arrows/dots/autoscroll/loop on flow modes | ❌ snapping-only | ❌ snapping-only | ❌ none (no arrows/peek at all) |
 | 7 | snap-to-viewport option on flow modes | ❌ | ❌ | ⚠️ always snaps (PageView) |
 | 8 | `animation.type` strict (`instant` invalid) | ✅ throws | ✅ throws | ⚠️ lenient → silent `none` |
 | 9 | duplicate slide ids rejected/safe | ❌ hard crash | ⚠️ state corruption | ⚠️ tolerated (index key in loop mode) |
 
 **Required fixes, in priority order:**
-1. **Android** — `free_flow` must resolve per-slide `% width` against carousel width (row #3). Without this the dashboard carousel cannot render.
+1. **Android** — resolve per-slide `% width` against the (aspectRatio-resolved) carousel width in `free_flow`/`free_flow_grid` (row #3). Compute child width explicitly from the known carousel width; do not use a fill-fraction against the scrollable row's unbounded axis. Without this the dashboard carousel cannot render.
 2. **All** — add arrows/dots/autoscroll/loop to `free_flow` (+ `free_flow_grid`) (row #6); fields already in the model.
-3. **All** — flow-mode slides default to full carousel height (row #5, Decision D1).
+3. **All** — a slide with no `height` fills the full carousel height; only wrap/size to content when the child declares its own `height` (row #5, D1 — **decided**).
 4. **All** — add optional snap-to-viewport to the flow modes (row #7, Decision D2).
 5. **Flutter** — implement real per-mode rendering (rows #1, #4); it currently funnels every mode through one `PageView`.
 6. **Validation** — reject duplicate sibling ids before render (row #9).
 
 ---
 
-## 8. Open decisions (resolve before implementation)
+## 8. Decisions
 
-- **D1 — Full-height slides.** The dashboard emits no slide height but intends full carousel
-  height. **Proposed:** SDK defaults flow-mode slides to the full cross-axis extent, so dashboard
-  payloads render correctly without an explicit `height`. *(Alternative: FE always emits
-  `height: 100%`.)*
+- **D1 — Full-height slides. ✅ DECIDED.** The gallery container's box is resolved (via
+  `aspectRatio`), so a slide with **no `height` fills the full carousel height** — it is never
+  wrapped to content. Content-sizing applies only when the child declares its own `height`. This
+  also means percent children are valid in every mode (the container width/height are both known).
+
+### Still open
+
+- **D2 — Snap-to-viewport alignment.** Which edge a slide snaps to. **Proposed:** leading-edge
+  (`start`) align — most natural for peek carousels. *(Alternative: `center`.)*
 - **D2 — Snap-to-viewport alignment.** Which edge a slide snaps to. **Proposed:** leading-edge
   (`start`) align — most natural for peek carousels. *(Alternative: `center`.)*
 - **D3 — Units.** The dashboard UI shows `px` for margins/gap/corner-radius but is documented to
