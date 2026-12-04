@@ -126,6 +126,7 @@ Deep references live in [`.claude/reference/`](.claude/reference/). Pick by task
 |------|------|
 | Type definitions / schema rules | `CLAUDE_CODE_REFERENCE_ACTUAL.md` |
 | JSON for containers/elements, GIF/VIDEO behaviour | `COMPONENTS_GUIDE.md` |
+| GALLERY/carousel — modes, `galleryConfig`, dashboard contract, cross-platform fixes (source of truth) | `GALLERY_CAROUSEL_GUIDE.md` |
 | Generating/validating test JSON | `JSON_STRUCTURE_REFERENCE.md` |
 | Styles, themes, backgrounds, cross-platform consistency | `STYLE_THEMING_GUIDE.md` |
 | Parser / StyleResolver / VariableEvaluator / layout calculation | `CLAUDE_CODE_PATTERNS.md` |

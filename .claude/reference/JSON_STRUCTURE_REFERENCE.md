@@ -170,7 +170,8 @@ Centers a single child (or multiple overlapping children).
 
 ### 4. GALLERY
 
-Scrollable collection with multiple modes.
+Scrollable collection with multiple modes. **Full behaviour + dashboard carousel contract →
+[`GALLERY_CAROUSEL_GUIDE.md`](./GALLERY_CAROUSEL_GUIDE.md) (source of truth).**
 
 ```json
 {
@@ -181,17 +182,17 @@ Scrollable collection with multiple modes.
     "mode": "snapping",
     "orientation": "horizontal",
     "snapBehavior": "center",
-    "peek": 20,
+    "peek": { "before": 20, "after": 20 },
     "itemsPerView": 1.2
   },
-  "children": [ /* gallery items */ ]
+  "children": [ /* gallery items — each needs a unique id */ ]
 }
 ```
 
 **Gallery Modes**:
-- `"snapping"` - Pager with snapping
-- `"free_flow"` - Natural scrolling
-- `"free_flow_grid"` - Fixed items per view
+- `"snapping"` - full-page pager; each slide pinned to viewport width (child `width` ignored); peek via `peek.before/after`
+- `"free_flow"` - per-slide `width` honoured (percent = % of carousel width → neighbours peek); dashboard carousel mode
+- `"free_flow_grid"` - all slides equal width = `(carouselWidth − spacing) / itemsPerView`
 
 ---
 
