@@ -222,6 +222,9 @@ SPRING
 
 ## Gallery Configuration
 
+> Behaviour, per-mode width/height rules, dashboard contract, and cross-platform fixes →
+> [`GALLERY_CAROUSEL_GUIDE.md`](./GALLERY_CAROUSEL_GUIDE.md) (source of truth).
+
 ```kotlin
 GalleryConfig {
   mode: GalleryMode (SNAPPING, FREE_FLOW, FREE_FLOW_GRID)
