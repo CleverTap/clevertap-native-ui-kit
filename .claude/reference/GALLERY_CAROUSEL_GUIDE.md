@@ -223,16 +223,19 @@ Established by code audit + on-device verification (Android). These are the gaps
   `aspectRatio`), so a slide with **no `height` fills the full carousel height** — it is never
   wrapped to content. Content-sizing applies only when the child declares its own `height`. This
   also means percent children are valid in every mode (the container width/height are both known).
+- **D2 — Snap-to-viewport alignment. ✅ DECIDED.** Leading-edge (`start`) align — each slide snaps
+  so its leading edge aligns to the carousel's content start. (Most natural for peek carousels.)
+- **Contract ownership. ✅ DECIDED.** The `galleryConfig` keys defined in this guide are
+  **SDK-authoritative**. We build to them now; the backend/dashboard aligns to these keys (or we
+  rename at the end). So capturing the exact dashboard JSON (W0) **does not block implementation** —
+  it is a share-and-align step, not a prerequisite.
 
 ### Still open
 
-- **D2 — Snap-to-viewport alignment.** Which edge a slide snaps to. **Proposed:** leading-edge
-  (`start`) align — most natural for peek carousels. *(Alternative: `center`.)*
-- **D2 — Snap-to-viewport alignment.** Which edge a slide snaps to. **Proposed:** leading-edge
-  (`start`) align — most natural for peek carousels. *(Alternative: `center`.)*
 - **D3 — Units.** The dashboard UI shows `px` for margins/gap/corner-radius but is documented to
   emit only `percent` + `aspectRatio`. Confirm how these serialize (raw number vs percent) and
-  reconcile `corner radius 8px` vs the observed `borderRadius {value: 8, unit: percent}`.
+  reconcile `corner radius 8px` vs the observed `borderRadius {value: 8, unit: percent}`. Low risk:
+  the SDK already supports all units; this only affects what the dashboard emits.
 
 ---
 
