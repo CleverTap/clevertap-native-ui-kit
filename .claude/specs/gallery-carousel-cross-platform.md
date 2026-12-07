@@ -13,16 +13,18 @@
 
 ## Status Checklist
 
-- [ ] Spec approved
-- [ ] Dashboard contract locked (real JSON captured; `free_flow`-only confirmed; units resolved)
-- [ ] Android implementation
-- [ ] iOS implementation
-- [ ] Flutter implementation
-- [ ] React Native implementation
-- [ ] Duplicate-id validation (all platforms)
-- [ ] Cross-platform screenshot parity verified
-- [ ] Sample app carousel demos
+- [x] Spec approved
+- [ ] Dashboard contract locked (real JSON captured; `free_flow`-only confirmed; units resolved) — W0/SDK-6454, share-and-align step
+- [x] Android implementation — `feat/SDK-6455-gallery-freeflow` (build + 113 tests)
+- [x] iOS implementation — `feat/SDK-6457-gallery-ios` (build)
+- [x] Flutter implementation — `feat/SDK-6458-gallery-flutter` (analyze + 286 tests)
+- [x] React Native implementation — `feat/SDK-6459-gallery-rn` (tsc + gallery tests)
+- [ ] Duplicate-id validation (all platforms) — W6/SDK-6460
+- [ ] Cross-platform screenshot parity verified — W7/SDK-6461 (the gate)
+- [ ] Sample app carousel demos — W8/SDK-6462
 - [ ] Docs finalised
+
+> Branches are local/unpushed; no PRs yet. Each implemented against the guide + the Android reference.
 
 ---
 

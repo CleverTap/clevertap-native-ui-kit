@@ -149,6 +149,25 @@ iOS, Flutter, and RN must match these:
   from its resolved (percent) box width and is **not** forced to full height. (Dashboard slides set
   only width, so they are unaffected.)
 
+### 4.2 Cross-platform implementation notes (from W1–W5)
+
+Behaviour-relevant truths observed while implementing all four platforms:
+
+- **Flow snap is a post-fling settle-correction, not a native pager fling** — Android debounces
+  `isScrollInProgress`, iOS debounces a per-slide offset `PreferenceKey` (iOS 15 has no scroll-end
+  callback), RN uses `snapToOffsets`. Expect a small correction after the fling settles, not a
+  Pager-style hard snap. This is intentional and consistent across platforms.
+- **Percent resolves against the carousel *content* box** (inside padding, sized by the root
+  `aspectRatio`). Flutter reaches this via `LayoutBuilder` after the gallery stopped self-applying
+  style/padding (the renderer applies it once — a latent double-padding path was removed). RN reaches
+  it by providing that box through `ParentSizeContext` (free_flow only); snapping/grid force slide
+  size via the item wrapper and get no provider.
+- **`free_flow_grid` + snap + fractional `itemsPerView`**: leading-edge (`start`) snap can drop the
+  fractional peek inset at rest. The dashboard path is `free_flow` (inset 0), so this is an
+  edge case for programmatic grid+snap only.
+- **Loop is wrap-around** on arrows/autoscroll on every platform; a manual drag past the last slide
+  still stops at the end (no infinite duplicated content).
+
 ---
 
 ## 5. CleverTap dashboard carousel contract
