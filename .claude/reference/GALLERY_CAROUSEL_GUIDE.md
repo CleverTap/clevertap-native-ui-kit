@@ -128,6 +128,27 @@ This gives three distinct snap behaviours without overloading one mode:
 - `free_flow` + snap-to-viewport → per-slide % widths with peek, snaps per slide (**dashboard "snap to viewport"**).
 - `free_flow` + no snap → continuous free scroll (**dashboard "continuous"**).
 
+### 4.1 Flow-mode mechanics (locked with the Android reference, SDK-6455/6456)
+
+iOS, Flutter, and RN must match these:
+
+- **Snap trigger**: snap-to-viewport is enabled **iff `snapBehavior ∈ {start, end}`**. `none` and
+  `center` — **including the model default `center`** — mean **continuous / no snap**. (A literal
+  "any non-none = snap" would regress existing `free_flow` configs, since the model default is
+  `center`.) Flow snap always uses **leading-edge (`start`)** alignment (D2), whichever non-continuous
+  value is set. The gallery model default is NOT changed.
+- **Dashboard emission**: the builder emits `snapBehavior: "start"` for **"snap to viewport"** and
+  `none` (or omits it) for **"continuous"**.
+- **Loop** (`infiniteScroll`): wrap-around on **arrows and autoscroll** only (advancing past the last
+  slide returns to the first). It is **not** infinite duplicated content — a manual drag past the last
+  slide still stops at the end. (True infinite drag would be a larger, separately-specced change.)
+- **Full-height needs a bounded cross-axis**: the no-`height` → full-height rule (D1) applies only
+  when the carousel cross-axis is bounded (the root's `aspectRatio` or a fixed height). A `free_flow`
+  with an unbounded / `wrap_content` cross-axis (legacy tag/chip lists) keeps wrapping its content.
+- **Programmatic per-slide `aspectRatio`**: a slide that sets its own `aspectRatio` derives height
+  from its resolved (percent) box width and is **not** forced to full height. (Dashboard slides set
+  only width, so they are unaffected.)
+
 ---
 
 ## 5. CleverTap dashboard carousel contract
