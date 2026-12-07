@@ -13,6 +13,7 @@ import {
 import { dimensionToPx, resolveBoxDimensionsPx } from './boxDimensions';
 import { BackgroundRenderer } from '../BackgroundRenderer';
 import { useRootSize } from '../../context/RootSizeContext';
+import { ParentSizeProvider, useParentSize } from '../../context/ParentSizeContext';
 import { TappableContainer } from '../TappableContainer';
 
 interface BoxContainerProps {
@@ -31,16 +32,45 @@ export const BoxContainer = React.memo(function BoxContainer({
   RenderNode,
 }: BoxContainerProps): React.ReactElement {
   const { width: rootWidth, height: rootHeight } = useRootSize();
+  // A gallery (or an enclosing BOX) provides the immediate parent's pixel size
+  // via ParentSizeContext. Inside a flow carousel a FlatList cell wraps content,
+  // so a percent width has no definite parent to resolve against and would
+  // collapse — we resolve the box size against this known parent instead. Root
+  // size is the fallback at the top of the tree (non-gallery path, unchanged).
+  const parent = useParentSize();
+  const refWidth = parent?.width ?? rootWidth;
+  const refHeight = parent != null && parent.height > 0 ? parent.height : rootHeight;
   const layout = node.layout ?? {};
 
+  // borderRadius / borderWidth / fontSize percent stay root-anchored (guide
+  // §Style System) — only the box's own pixel size resolves against the parent.
   const layoutStyle = resolveLayoutStyle(layout, rootHeight);
   const nodeStyle = resolveNodeStyle(resolvedStyle, rootHeight);
 
-  // Drop the `height` style when aspectRatio is set with a percent height.
-  // aspectRatio already sizes it, and keeping `height: "60%"` makes Yoga
-  // resolve it to 0 in an unbounded ScrollView, fighting the aspectRatio.
+  const boxSize = resolveBoxDimensionsPx(layout, refWidth, refHeight);
+
   const boxStyle: ViewStyle = { ...layoutStyle, ...nodeStyle, position: 'relative' };
-  if (
+  if (parent != null) {
+    // Inside a flow carousel: pin an explicit pixel width (the slide's own % of
+    // the carousel content width, guide §6) so it never collapses in a
+    // wrap-content FlatList cell.
+    boxStyle.width = boxSize.width;
+    boxStyle.flexShrink = 0;
+
+    // Full-height default (D1): a slide with no own `height` fills the carousel
+    // cross-axis when it is bounded; an unbounded cross-axis keeps wrapping.
+    const hasOwnHeight =
+      layout.height != null || (layout.aspectRatio != null && layout.aspectRatio > 0);
+    if (hasOwnHeight || parent.heightBounded !== false) {
+      boxStyle.height = boxSize.height;
+    } else {
+      delete (boxStyle as Record<string, unknown>).height;
+    }
+  } else if (
+    // Non-gallery path (unchanged): drop the `height` style when aspectRatio is
+    // set with a percent height. aspectRatio already sizes it, and keeping
+    // `height: "60%"` makes Yoga resolve it to 0 in an unbounded ScrollView,
+    // fighting the aspectRatio.
     layout.aspectRatio != null &&
     layout.aspectRatio > 0 &&
     layout.height?.unit === 'percent'
@@ -48,9 +78,7 @@ export const BoxContainer = React.memo(function BoxContainer({
     delete (boxStyle as Record<string, unknown>).height;
   }
 
-  const boxSize = resolveBoxDimensionsPx(layout, rootWidth, rootHeight);
-
-  return (
+  const content = (
     <TappableContainer node={node} actionHandler={actionHandler} style={boxStyle}>
       {resolvedStyle.background && (
         <BackgroundRenderer
@@ -128,4 +156,19 @@ export const BoxContainer = React.memo(function BoxContainer({
       })}
     </TappableContainer>
   );
+
+  // Re-provide this box's resolved pixel size so nested boxes/containers resolve
+  // their own percent dimensions against THIS box, not the carousel (guide §6).
+  // Children already receive explicit px via overriddenLayout; this keeps any
+  // deeper percent-sizing consistent. Only active inside a flow carousel.
+  if (parent != null) {
+    return (
+      <ParentSizeProvider
+        value={{ width: boxSize.width, height: boxSize.height, heightBounded: true }}
+      >
+        {content}
+      </ParentSizeProvider>
+    );
+  }
+  return content;
 });
