@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.NavType
@@ -184,6 +185,7 @@ fun MoreMenuScreen(onNavigate: (String) -> Unit) {
         "📏" to Pair("Arrangements", "demo_screen/arrangements"),
         "🎬" to Pair("Animations", "demo_screen/animations"),
         "🔤" to Pair("Font Customization", "demo_screen/fonts"),
+        "🎠" to Pair("Free-flow Carousel Parity", "demo_screen/parity_carousel"),
         "🏠" to Pair("Home Screen", "demo_screen/home"),
         "📦" to Pair("Other Demos", "demo_screen/other")
     )
@@ -256,6 +258,7 @@ fun DemoScreenContainer(demoType: String, onBack: () -> Unit, onNavigateToBanner
                             "slots" -> "🎰 Slot Demo"
                             "fonts" -> "🔤 Font Customization"
                             "banners" -> "🖼️ Banner Showcase"
+                            "parity_carousel" -> "🎠 Free-flow Carousel Parity"
                             "other" -> "Other Demos"
                             else -> "Demo"
                         },
@@ -286,7 +289,7 @@ fun DemoScreenContainer(demoType: String, onBack: () -> Unit, onNavigateToBanner
                 .then(
                     if (demoType == "home" || demoType == "test_browser" || demoType == "bridge" ||
                         demoType == "clevertap" || demoType == "slots" || demoType == "fonts" ||
-                        demoType == "banners"
+                        demoType == "banners" || demoType == "parity_carousel"
                     ) {
                         Modifier
                     } else {
@@ -296,7 +299,7 @@ fun DemoScreenContainer(demoType: String, onBack: () -> Unit, onNavigateToBanner
                 .padding(
                     if (demoType == "home" || demoType == "test_browser" || demoType == "bridge" ||
                         demoType == "clevertap" || demoType == "slots" || demoType == "fonts" ||
-                        demoType == "banners"
+                        demoType == "banners" || demoType == "parity_carousel"
                     ) 0.dp else 16.dp
                 )
         ) {
@@ -310,6 +313,7 @@ fun DemoScreenContainer(demoType: String, onBack: () -> Unit, onNavigateToBanner
                 "slots" -> SlotDemoScreen()
                 "fonts" -> FontDemoScreen()
                 "banners" -> BannerShowcaseScreen(onNavigateToBannerDetail = onNavigateToBannerDetail)
+                "parity_carousel" -> ParityCarouselScreen()
                 "other" -> OtherDemosScreen()
             }
         }
@@ -600,6 +604,30 @@ fun GalleryShowcaseScreen() {
     val config = remember { JsonLoader.loadFromAssets(context, "gallery_three_modes.json") }
     if (config != null) NativeDisplayView(config = config, modifier = Modifier.fillMaxWidth())
     else ErrorMessage("Failed to load gallery showcase")
+}
+
+/**
+ * Dashboard-style free_flow carousel parity demo (SDK-6462 / W8).
+ *
+ * Loads the canonical byte-identical `carousel_parity.json` config — shared across
+ * Android, iOS, Flutter and RN samples — and renders it with [NativeDisplayView].
+ * The stable testTag lets automated cross-platform screenshot tooling locate the
+ * rendered gallery for visual parity comparison.
+ */
+@Composable
+fun ParityCarouselScreen() {
+    val context = LocalContext.current
+    val config = remember { JsonLoader.loadFromAssets(context, "carousel_parity.json") }
+    if (config != null) {
+        NativeDisplayView(
+            config = config,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("parity-carousel-demo")
+        )
+    } else {
+        ErrorMessage("Failed to load Free-flow Carousel Parity demo")
+    }
 }
 
 @Composable
