@@ -102,4 +102,50 @@ class GalleryFlowLayoutTest {
         assertEquals(200f, slide.layout?.height?.value)
         assertNull(slide.layout?.height?.special)
     }
+
+    // --- W7 parity: flow currentPage tracks the LEADING slide, not the viewport center ---
+
+    @Test
+    fun `free_flow currentPage is leading slide 0 at initial rest`() {
+        // 40%-width slides in a 300-wide viewport => each slide is 120 wide and
+        // ~2.5 are visible at rest. The viewport center (150) falls inside slide 1,
+        // but the leading edge (closest to viewport start 0) must be slide 0 so
+        // the first dot is active.
+        val visible = listOf(0 to 0, 1 to 120, 2 to 240)
+        assertEquals(
+            0,
+            leadingEdgeIndex(
+                visibleIndexOffsets = visible,
+                viewportStartOffset = 0,
+                fallbackIndex = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun `free_flow currentPage advances to the leading slide as it scrolls`() {
+        // Scrolled so slide 1's leading edge sits ~at the viewport start
+        // (slide 0 is mostly off-screen at -80, slide 1 at +40).
+        val visible = listOf(0 to -80, 1 to 40, 2 to 160)
+        assertEquals(
+            1,
+            leadingEdgeIndex(
+                visibleIndexOffsets = visible,
+                viewportStartOffset = 0,
+                fallbackIndex = 0,
+            ),
+        )
+    }
+
+    @Test
+    fun `leadingEdgeIndex falls back when nothing is visible`() {
+        assertEquals(
+            3,
+            leadingEdgeIndex(
+                visibleIndexOffsets = emptyList(),
+                viewportStartOffset = 0,
+                fallbackIndex = 3,
+            ),
+        )
+    }
 }
