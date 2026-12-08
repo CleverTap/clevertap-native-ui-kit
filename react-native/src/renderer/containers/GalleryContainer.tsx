@@ -21,6 +21,7 @@ import {
 } from './galleryLayout';
 import { BackgroundRenderer } from '../BackgroundRenderer';
 import { TappableContainer } from '../TappableContainer';
+import { makeSlideKeyExtractor } from './galleryKeys';
 
 interface GalleryContainerProps {
   node: NativeDisplayContainer;
@@ -310,7 +311,11 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   }, [autoScrollInterval, infiniteScroll, node.children.length, scrollToIndex]);
 
   // FlatList callbacks
-  const keyExtractor = useCallback((item: typeof node.children[0]) => item.id, []);
+  // Slides are keyed by id, but a malformed config can carry duplicate sibling
+  // ids. Build a collision-safe extractor once per children set: unique ids are
+  // used as-is; duplicates fall back to `${id}#${index}` (and warn once) so the
+  // gallery never emits React duplicate-key warnings or mis-associates state.
+  const keyExtractor = useMemo(() => makeSlideKeyExtractor(node.children), [node.children]);
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
