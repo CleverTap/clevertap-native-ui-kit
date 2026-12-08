@@ -185,11 +185,19 @@ Alignment _indicatorAlignment(String position) =>
 
 /// Page-dots overlay. Only the active index differs between builds, so callers
 /// drive it from a [ValueListenableBuilder] on the current page.
+///
+/// [evenlyCentered] makes the dot row span the full overlay extent and centre
+/// its dots as a single even group ([MainAxisAlignment.center] +
+/// [MainAxisSize.max]) — matching Android's bottom-centre indicator. The
+/// snapping engine leaves it `false` (shrink-wrapped row, behaviour unchanged);
+/// the flow engines pass `true` so the indicator row no longer anchors to the
+/// scroll content's leading edge (W7 parity fix).
 Widget _buildIndicators(
   IndicatorStyle style,
   int count,
   int currentPage, {
   required bool isVertical,
+  bool evenlyCentered = false,
 }) {
   final activeColor =
       ColorParser.parse(style.activeColor) ?? const Color(0xFF2196F3);
@@ -210,11 +218,24 @@ Widget _buildIndicators(
     );
   });
 
+  final mainAxisSize =
+      evenlyCentered ? MainAxisSize.max : MainAxisSize.min;
+  final mainAxisAlignment =
+      evenlyCentered ? MainAxisAlignment.center : MainAxisAlignment.start;
+
   return Padding(
     padding: const EdgeInsets.all(8),
     child: isVertical
-        ? Column(mainAxisSize: MainAxisSize.min, children: dots)
-        : Row(mainAxisSize: MainAxisSize.min, children: dots),
+        ? Column(
+            mainAxisSize: mainAxisSize,
+            mainAxisAlignment: mainAxisAlignment,
+            children: dots,
+          )
+        : Row(
+            mainAxisSize: mainAxisSize,
+            mainAxisAlignment: mainAxisAlignment,
+            children: dots,
+          ),
   );
 }
 
@@ -903,8 +924,16 @@ class _FlowGalleryState extends State<_FlowGallery> {
             alignment: _indicatorAlignment(style.position),
             child: ValueListenableBuilder<int>(
               valueListenable: _currentPage,
-              builder: (_, page, __) =>
-                  _buildIndicators(style, count, page, isVertical: _isVertical),
+              builder: (_, page, __) => _buildIndicators(
+                style,
+                count,
+                page,
+                isVertical: _isVertical,
+                // Flow modes: centre the dot group on the carousel (bottom-
+                // centre, evenly spaced) instead of anchoring to the scroll
+                // content's leading edge (W7 cross-platform parity with Android).
+                evenlyCentered: true,
+              ),
             ),
           ),
         ),
