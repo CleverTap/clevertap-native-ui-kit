@@ -350,6 +350,17 @@ struct FlowGalleryView: View {
                                 pageCount: pageCount,
                                 config: config
                             )
+                            // Flow modes host the indicator over a horizontal
+                            // ScrollView, which — unlike the snapping TabView
+                            // (which fills via maxWidth/maxHeight: .infinity) —
+                            // does not force this ZStack to full width. Without
+                            // this frame the indicator VStack collapses to its
+                            // content width and anchors leading, left-clustering
+                            // the dots. Filling the overlay makes the inner VStack
+                            // span the carousel so its dot row is evenly spaced
+                            // and horizontally centered (bottom-center per
+                            // IndicatorStyle.position), matching snapping + Android.
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
                     .onAppear {
