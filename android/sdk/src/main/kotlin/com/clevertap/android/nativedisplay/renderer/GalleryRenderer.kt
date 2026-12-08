@@ -377,8 +377,12 @@ internal fun RenderFreeFlowGallery(
     val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
     val snapToViewport = config.isFlowSnapEnabled()
 
+    // W7 parity: in a peek carousel ~2.5 slides are visible, so the viewport
+    // center lands on the 2nd slide (index 1) at rest. The "current" slide for
+    // dots / arrows must instead be the LEADING (first-visible) slide — index 0
+    // at rest — matching snap targeting. Snapping keeps viewport-center.
     val currentPage by remember(lazyListState) {
-        derivedStateOf { lazyListState.currentPageByViewportCenter() }
+        derivedStateOf { lazyListState.nearestLeadingEdgeIndex() }
     }
 
     BoxWithConstraints(modifier = modifier) {
@@ -501,8 +505,11 @@ internal fun RenderFreeFlowGridGallery(
     val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
     val snapToViewport = config.isFlowSnapEnabled()
 
+    // W7 parity: drive the dots / arrows from the LEADING (first-visible) slide
+    // rather than the viewport center, so index 0 is active at initial rest in
+    // a peek grid. See RenderFreeFlowGallery for the rationale.
     val currentPage by remember(lazyListState) {
-        derivedStateOf { lazyListState.currentPageByViewportCenter() }
+        derivedStateOf { lazyListState.nearestLeadingEdgeIndex() }
     }
 
     BoxWithConstraints(modifier = modifier) {
@@ -848,15 +855,36 @@ internal fun collisionSafeSlideKeys(children: List<NativeDisplayNode>): List<Str
 
 /**
  * The visible item whose leading edge is closest to the viewport start. Drives
- * the flow-mode snap-to-viewport settle (leading-edge / start alignment, D2).
+ * the flow-mode snap-to-viewport settle (leading-edge / start alignment, D2) and
+ * the flow-mode `currentPage` that feeds the dots / arrows (W7 parity): at
+ * initial rest the leading edge is index 0, whereas the viewport center would
+ * resolve to the 2nd slide in a peek carousel.
  */
 private fun LazyListState.nearestLeadingEdgeIndex(): Int {
     val info = layoutInfo
-    val visible = info.visibleItemsInfo
-    if (visible.isEmpty()) return firstVisibleItemIndex
-    val start = info.viewportStartOffset
-    return visible.minByOrNull { item -> kotlin.math.abs(item.offset - start) }?.index
-        ?: firstVisibleItemIndex
+    return leadingEdgeIndex(
+        visibleIndexOffsets = info.visibleItemsInfo.map { it.index to it.offset },
+        viewportStartOffset = info.viewportStartOffset,
+        fallbackIndex = firstVisibleItemIndex,
+    )
+}
+
+/**
+ * Pure selection logic behind [nearestLeadingEdgeIndex], split out so it can be
+ * unit-tested without a composed `LazyListState`. Given the visible items as
+ * `(index, offset)` pairs (offset in the scroll direction), returns the index of
+ * the one whose leading edge sits closest to the viewport start, falling back to
+ * [fallbackIndex] when nothing is visible.
+ */
+internal fun leadingEdgeIndex(
+    visibleIndexOffsets: List<Pair<Int, Int>>,
+    viewportStartOffset: Int,
+    fallbackIndex: Int,
+): Int {
+    if (visibleIndexOffsets.isEmpty()) return fallbackIndex
+    return visibleIndexOffsets.minByOrNull { (_, offset) ->
+        kotlin.math.abs(offset - viewportStartOffset)
+    }?.first ?: fallbackIndex
 }
 
 /**
