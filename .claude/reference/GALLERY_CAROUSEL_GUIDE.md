@@ -167,6 +167,13 @@ Behaviour-relevant truths observed while implementing all four platforms:
   edge case for programmatic grid+snap only.
 - **Loop is wrap-around** on arrows/autoscroll on every platform; a manual drag past the last slide
   still stops at the end (no infinite duplicated content).
+- **Page indicator (from the W7 parity gate)**: the active dot tracks the **leading (first-visible)
+  slide** — index 0 at rest for a left-aligned peek carousel — **NOT** the viewport-center slide. In a
+  peek carousel the geometric center is the 2nd slide, which is not the "current" one (this was an
+  Android off-by-one: the flow renderer reused the snapping `currentPageByViewportCenter`). The dot
+  row is **evenly spaced and horizontally centered** (bottom-center per `IndicatorStyle.position`
+  default) — iOS/Flutter initially left-anchored it with uneven spacing; the centered, even row is
+  canonical.
 
 ---
 
