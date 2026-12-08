@@ -19,12 +19,15 @@
 - [x] iOS implementation — `feat/SDK-6457-gallery-ios` (build)
 - [x] Flutter implementation — `feat/SDK-6458-gallery-flutter` (analyze + 286 tests)
 - [x] React Native implementation — `feat/SDK-6459-gallery-rn` (tsc + gallery tests)
-- [ ] Duplicate-id validation (all platforms) — W6/SDK-6460
-- [ ] Cross-platform screenshot parity verified — W7/SDK-6461 (the gate)
-- [ ] Sample app carousel demos — W8/SDK-6462
-- [ ] Docs finalised
+- [x] Duplicate-id validation (all platforms) — W6/SDK-6460 (collision-safe keys, all 4 PRs)
+- [x] Cross-platform screenshot parity verified — W7/SDK-6461 (Android/iOS/Flutter PASS; one indicator divergence found + fixed + re-verified. **RN visual check pending** — `example` build blocked by a jitpack 401)
+- [x] Sample app carousel demos — W8/SDK-6462 (identical `carousel_parity.json`, `parity-carousel-demo`)
+- [x] Docs finalised
 
-> Branches are local/unpushed; no PRs yet. Each implemented against the guide + the Android reference.
+> PRs: #96 Android, #97 iOS, #98 Flutter, #99 RN (against develop); docs #95. Integration branch
+> `feat/gallery-carousel-integration` is verification-only (not for merge). W7 fix: free_flow page
+> indicator → leading-edge active dot (index 0) + centered even row, verified on 3 platforms.
+> Outstanding: RN visual check (jitpack 401), W0 backend contract alignment (SDK-6454), human PR review/merge.
 
 ---
 
