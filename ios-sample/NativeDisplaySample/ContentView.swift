@@ -71,6 +71,14 @@ struct DemoMenuView: View {
                     )
                 }
 
+                NavigationLink(destination: FreeFlowCarouselParityView()) {
+                    DemoMenuItem(
+                        icon: "rectangle.portrait.on.rectangle.portrait",
+                        title: "Free-flow Carousel Parity",
+                        description: "Dashboard-style free_flow carousel (cross-platform parity)"
+                    )
+                }
+
                 NavigationLink(destination: FontDemoView()) {
                     DemoMenuItem(
                         icon: "textformat",
