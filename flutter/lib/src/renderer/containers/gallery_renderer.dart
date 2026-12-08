@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart' hide Orientation;
@@ -95,6 +96,51 @@ class GalleryRenderer extends StatelessWidget {
 
 const Duration _kScrollAnim = Duration(milliseconds: 300);
 const Curve _kScrollCurve = Curves.easeInOut;
+
+/// Collision-safe per-slide keys (guide §1 / §9).
+///
+/// Slides are supposed to have unique ids, and the list/pager primitives key
+/// each slide by `id`. Duplicate sibling ids therefore produce duplicate
+/// [Key]s, which makes Flutter assert/throw or mis-associate element state.
+/// When any id repeats among the children we fall back to **index-qualified**
+/// composite keys (`'<id>#<index>'`), which are always unique; when ids are
+/// already unique we keep the plain id key so element state still follows a
+/// slide across reorders.
+///
+/// Returns the keys and whether a duplicate was detected (so the caller can
+/// warn once).
+(List<Key>, bool) _slideKeys(List<NativeDisplayNode> children) {
+  final seen = <String>{};
+  var hasDuplicate = false;
+  for (final child in children) {
+    if (!seen.add(child.id)) {
+      hasDuplicate = true;
+      break;
+    }
+  }
+  if (!hasDuplicate) {
+    return ([for (final c in children) ValueKey<String>(c.id)], false);
+  }
+  return (
+    [
+      for (var i = 0; i < children.length; i++)
+        ValueKey<String>('${children[i].id}#$i'),
+    ],
+    true,
+  );
+}
+
+/// One-line warning when a gallery has duplicate sibling slide ids. Logged at
+/// most once per gallery instance (callers guard with a bool field).
+void _logDuplicateSlideIds(String galleryId) {
+  developer.log(
+    'Gallery "$galleryId" has duplicate sibling slide ids; using '
+    'index-qualified keys to stay crash-safe. Slide ids should be unique '
+    '(see Gallery guide §9).',
+    name: 'NativeDisplay.Gallery',
+    level: 900, // WARNING
+  );
+}
 
 /// Resolve a slide's **main-axis** extent for a flow mode against the resolved
 /// carousel main extent. Percent resolves explicitly (`carousel × value / 100`)
@@ -320,6 +366,7 @@ class _SnappingGalleryState extends State<_SnappingGallery> {
   late final ValueNotifier<int> _currentPage;
   late int _childCount;
   double _fraction = 1.0;
+  bool _warnedDuplicateIds = false;
 
   GalleryConfig get _config => widget.config;
   bool get _isVertical => _config.orientation == Orientation.vertical;
@@ -415,6 +462,13 @@ class _SnappingGalleryState extends State<_SnappingGallery> {
     final count = children.length;
     final isVertical = _isVertical;
 
+    // Collision-safe slide keys: duplicate sibling ids must not crash the pager.
+    final (slideKeys, hasDuplicateIds) = _slideKeys(children);
+    if (hasDuplicateIds && !_warnedDuplicateIds) {
+      _warnedDuplicateIds = true;
+      _logDuplicateSlideIds(widget.node.id);
+    }
+
     final pager = LayoutBuilder(
       builder: (ctx, constraints) {
         final main = isVertical ? constraints.maxHeight : constraints.maxWidth;
@@ -444,7 +498,11 @@ class _SnappingGalleryState extends State<_SnappingGallery> {
               );
             }
             return RepaintBoundary(
-              key: ValueKey(config.infiniteScroll ? index : child.id),
+              // Infinite scroll grows `index` unbounded, so it is already a
+              // unique key; finite mode uses the collision-safe per-slide keys.
+              key: config.infiniteScroll
+                  ? ValueKey<int>(index)
+                  : slideKeys[index % count],
               child: item,
             );
           },
@@ -561,6 +619,7 @@ class _FlowGalleryState extends State<_FlowGallery> {
   List<double> _slideStarts = const [];
   bool _appliedInitial = false;
   bool _isSettling = false;
+  bool _warnedDuplicateIds = false;
 
   GalleryConfig get _config => widget.config;
   bool get _isVertical => _config.orientation == Orientation.vertical;
@@ -670,6 +729,13 @@ class _FlowGalleryState extends State<_FlowGallery> {
     final config = _config;
     final isVertical = _isVertical;
 
+    // Collision-safe slide keys: duplicate sibling ids must not crash the list.
+    final (slideKeys, hasDuplicateIds) = _slideKeys(children);
+    if (hasDuplicateIds && !_warnedDuplicateIds) {
+      _warnedDuplicateIds = true;
+      _logDuplicateSlideIds(widget.node.id);
+    }
+
     final content = LayoutBuilder(
       builder: (ctx, constraints) {
         final mainBounded = isVertical
@@ -734,7 +800,7 @@ class _FlowGalleryState extends State<_FlowGallery> {
           starts.add(cursor);
           cursor += (mainExtent ?? 0.0) + config.spacing;
 
-          slides.add(RepaintBoundary(key: ValueKey(child.id), child: slide));
+          slides.add(RepaintBoundary(key: slideKeys[i], child: slide));
           if (config.spacing > 0 && i < children.length - 1) {
             slides.add(SizedBox(
               width: isVertical ? null : config.spacing,
