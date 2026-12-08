@@ -87,7 +87,9 @@ struct SnappingGalleryView: View {
                 // Main Pager
                 if config.orientation == .horizontal {
                     TabView(selection: $currentPage) {
-                        ForEach(Array(container.children.enumerated()), id: \.element.id) { index, child in
+                        // Identity is position-stable (`\.offset`) so duplicate
+                        // sibling ids can't collide into one TabView page (§1/§9).
+                        ForEach(Array(container.children.enumerated()), id: \.offset) { index, child in
                             RenderNode(
                                 node: child,
                                 resolvedStyles: resolvedStyles,
@@ -107,7 +109,9 @@ struct SnappingGalleryView: View {
                     // Vertical scrolling with snapping
                     // Use TabView with rotation for vertical paging (iOS 15 compatible)
                     TabView(selection: $currentPage) {
-                        ForEach(Array(container.children.enumerated()), id: \.element.id) { index, child in
+                        // Identity is position-stable (`\.offset`) so duplicate
+                        // sibling ids can't collide into one TabView page (§1/§9).
+                        ForEach(Array(container.children.enumerated()), id: \.offset) { index, child in
                             RenderNode(
                                 node: child,
                                 resolvedStyles: resolvedStyles,
@@ -147,6 +151,7 @@ struct SnappingGalleryView: View {
             }
         }
         .onAppear {
+            warnOnDuplicateSlideIDs()
             currentPage = min(config.initialPage, max(0, container.children.count - 1))
             NDLogger.d(Self.self, "Snapping gallery '\(container.id)' appeared — initialPage=\(currentPage)")
             startAutoScrollIfNeeded()
@@ -157,6 +162,20 @@ struct SnappingGalleryView: View {
         }
         .onChange(of: currentPage) { page in
             NDLogger.d(Self.self, "Gallery '\(container.id)' page changed to \(page)")
+        }
+    }
+
+    /// Surfaces duplicate sibling ids (a data issue) once when the gallery
+    /// appears. The pager renders with position-stable identity (`\.offset` +
+    /// `.tag(index)`) so duplicates can't collide; this only warns the integrator.
+    private func warnOnDuplicateSlideIDs() {
+        var seen = Set<String>()
+        var duplicates = Set<String>()
+        for child in container.children where !seen.insert(child.id).inserted {
+            duplicates.insert(child.id)
+        }
+        if !duplicates.isEmpty {
+            NDLogger.w(Self.self, "Gallery '\(container.id)' has duplicate child ids \(duplicates.sorted()); rendering with position-stable identity to avoid state corruption.")
         }
     }
 
@@ -334,11 +353,12 @@ struct FlowGalleryView: View {
                         }
                     }
                     .onAppear {
+                        warnOnDuplicateSlideIDs()
                         currentPage = min(max(0, config.initialPage), max(0, pageCount - 1))
                         if currentPage > 0 {
                             // Defer so the ScrollViewReader has laid out its content.
                             DispatchQueue.main.async {
-                                proxy.scrollTo(children[currentPage].id, anchor: scrollAnchor)
+                                proxy.scrollTo(slideScrollID(currentPage), anchor: scrollAnchor)
                             }
                         }
                         startAutoScrollIfNeeded(proxy: proxy)
@@ -388,9 +408,11 @@ struct FlowGalleryView: View {
 
     @ViewBuilder
     private func slides(containerSize: CGSize, crossBounded: Bool, itemMain: CGFloat) -> some View {
-        ForEach(Array(children.enumerated()), id: \.element.id) { index, child in
+        // Identity + scroll anchor are position-stable so duplicate sibling ids
+        // can't collide into one slide and `scrollTo` stays deterministic (§1/§9).
+        ForEach(Array(children.enumerated()), id: \.offset) { index, child in
             slideView(index: index, child: child, containerSize: containerSize, crossBounded: crossBounded, itemMain: itemMain)
-                .id(child.id)
+                .id(slideScrollID(index))
                 .background(offsetReader(index: index))
         }
     }
@@ -486,7 +508,7 @@ struct FlowGalleryView: View {
         let work = DispatchWorkItem {
             let target = nearestLeadingIndex(leadingInset: leadingInset)
             withAnimation {
-                proxy.scrollTo(children[target].id, anchor: scrollAnchor)
+                proxy.scrollTo(slideScrollID(target), anchor: scrollAnchor)
             }
         }
         snapWorkItem = work
@@ -508,7 +530,28 @@ struct FlowGalleryView: View {
     private func scrollToPage(_ page: Int, proxy: ScrollViewProxy) {
         guard page >= 0, page < pageCount else { return }
         withAnimation {
-            proxy.scrollTo(children[page].id, anchor: scrollAnchor)
+            proxy.scrollTo(slideScrollID(page), anchor: scrollAnchor)
+        }
+    }
+
+    /// Position-stable scroll identity for slide `index`. Composing the child id
+    /// with its index keeps `scrollTo` targeting the correct slide even when two
+    /// siblings share an id (§1/§9) — matches the `ForEach` `\.offset` identity.
+    private func slideScrollID(_ index: Int) -> String {
+        "\(children[index].id)#\(index)"
+    }
+
+    /// Surfaces duplicate sibling ids (a data issue) once when the gallery
+    /// appears. Rendering itself is collision-safe via position-stable identity;
+    /// this only warns the integrator so the source JSON can be corrected.
+    private func warnOnDuplicateSlideIDs() {
+        var seen = Set<String>()
+        var duplicates = Set<String>()
+        for child in children where !seen.insert(child.id).inserted {
+            duplicates.insert(child.id)
+        }
+        if !duplicates.isEmpty {
+            NDLogger.w(Self.self, "Gallery '\(container.id)' has duplicate child ids \(duplicates.sorted()); rendering with position-stable identity to avoid state corruption.")
         }
     }
 
