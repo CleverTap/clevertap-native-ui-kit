@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.clevertap.android.nativedisplay.evaluator.VariableEvaluator
 import com.clevertap.android.nativedisplay.handler.ActionHandler
+import com.clevertap.android.nativedisplay.internal.NDLogger
 import com.clevertap.android.nativedisplay.listener.NativeDisplayComponentListener
 import com.clevertap.android.nativedisplay.models.ArrowStyle
 import com.clevertap.android.nativedisplay.models.Dimension
@@ -159,6 +159,7 @@ internal fun RenderSnappingGallery(
     if (container.children.isEmpty()) return
 
     val pageCount = container.children.size
+    val slideKeys = remember(container.children) { collisionSafeSlideKeys(container.children) }
     val initialPage = config.initialPage.coerceIn(0, maxOf(0, pageCount - 1))
     val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
     val scope = rememberCoroutineScope()
@@ -230,7 +231,7 @@ internal fun RenderSnappingGallery(
                                      else PaddingValues(0.dp),
                     horizontalArrangement = Arrangement.spacedBy(config.spacing.dp),
                 ) {
-                    itemsIndexed(container.children, key = { _, child -> child.id }) { _, child ->
+                    itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                         Box(modifier = Modifier.width(pageWidth)) {
                             RenderNode(
                                 node = child,
@@ -252,7 +253,7 @@ internal fun RenderSnappingGallery(
                                      else PaddingValues(0.dp),
                     verticalArrangement = Arrangement.spacedBy(config.spacing.dp),
                 ) {
-                    itemsIndexed(container.children, key = { _, child -> child.id }) { _, child ->
+                    itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                         Box(modifier = Modifier.height(pageHeight)) {
                             RenderNode(
                                 node = child,
@@ -371,6 +372,7 @@ internal fun RenderFreeFlowGallery(
     if (container.children.isEmpty()) return
 
     val pageCount = container.children.size
+    val slideKeys = remember(container.children) { collisionSafeSlideKeys(container.children) }
     val initialPage = config.initialPage.coerceIn(0, maxOf(0, pageCount - 1))
     val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
     val snapToViewport = config.isFlowSnapEnabled()
@@ -395,7 +397,7 @@ internal fun RenderFreeFlowGallery(
                 modifier = if (heightBounded) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(config.spacing.dp),
             ) {
-                items(container.children, key = { it.id }) { child ->
+                itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                     val slideWidth = if (widthBounded) {
                         slideMainAxisDp(child.layout?.width, carouselWidth)
                     } else null
@@ -427,7 +429,7 @@ internal fun RenderFreeFlowGallery(
                 modifier = if (widthBounded) Modifier.fillMaxSize() else Modifier.fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(config.spacing.dp),
             ) {
-                items(container.children, key = { it.id }) { child ->
+                itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                     val slideHeight = if (heightBounded) {
                         slideMainAxisDp(child.layout?.height, carouselHeight)
                     } else null
@@ -494,6 +496,7 @@ internal fun RenderFreeFlowGridGallery(
     if (container.children.isEmpty()) return
 
     val pageCount = container.children.size
+    val slideKeys = remember(container.children) { collisionSafeSlideKeys(container.children) }
     val initialPage = config.initialPage.coerceIn(0, maxOf(0, pageCount - 1))
     val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
     val snapToViewport = config.isFlowSnapEnabled()
@@ -529,7 +532,7 @@ internal fun RenderFreeFlowGridGallery(
                 contentPadding = PaddingValues(horizontal = peekOffset),
                 horizontalArrangement = Arrangement.spacedBy(config.spacing.dp)
             ) {
-                items(container.children, key = { it.id }) { child ->
+                itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                     // Grid forces every slide to the computed item width (own
                     // width ignored). Full-height default (D1): fill the carousel
                     // height unless the slide declares its own height/aspectRatio.
@@ -575,7 +578,7 @@ internal fun RenderFreeFlowGridGallery(
                 contentPadding = PaddingValues(vertical = peekOffset),
                 verticalArrangement = Arrangement.spacedBy(config.spacing.dp)
             ) {
-                items(container.children, key = { it.id }) { child ->
+                itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                     val fillCross = widthBounded && child.shouldFillCrossAxis(horizontal = false)
                     val slideChild = child.withSlideLayout(
                         forceFillMain = true,
@@ -796,6 +799,51 @@ internal fun NativeDisplayNode.withSlideLayout(
         is NativeDisplayContainer -> copy(layout = newLayout)
         is NativeDisplayElement -> copy(layout = newLayout)
     }
+}
+
+private const val GALLERY_LOG_TAG = "NDGallery"
+
+/**
+ * Collision-safe list keys for gallery slides.
+ *
+ * `LazyRow` / `LazyColumn` require every item key to be unique — two sibling
+ * slides sharing an `id` make `key = { child.id }` throw
+ * `IllegalArgumentException: Key "..." was already used`, which hard-crashes the
+ * entire gallery (all modes). Dashboard payloads are server-driven, so a
+ * duplicate sibling id is a data error we must tolerate, not crash on.
+ *
+ * This keeps the plain `id` as the key while ids are unique (so scroll/snap
+ * state is preserved for well-formed configs), and only when a duplicate is
+ * seen falls back to a composite `"$id#$index"` key for that occurrence (the
+ * index makes it unique). No slide is ever dropped. A single warning is logged
+ * per build when any duplicate is detected.
+ */
+internal fun collisionSafeSlideKeys(children: List<NativeDisplayNode>): List<String> {
+    val seen = HashSet<String>(children.size)
+    val keys = ArrayList<String>(children.size)
+    var duplicateFound = false
+    children.forEachIndexed { index, child ->
+        val key = if (seen.add(child.id)) {
+            child.id
+        } else {
+            duplicateFound = true
+            // Guarantee uniqueness even against a (pathological) pre-existing
+            // literal "$id#$index" key by extending the candidate until it is new.
+            var candidate = "${child.id}#$index"
+            while (!seen.add(candidate)) candidate += "#"
+            candidate
+        }
+        keys.add(key)
+    }
+    if (duplicateFound) {
+        NDLogger.w(
+            GALLERY_LOG_TAG,
+            "Duplicate sibling slide id(s) detected in gallery; falling back to " +
+                "index-composite keys so the carousel renders without crashing. " +
+                "Give each slide a unique id to silence this warning.",
+        )
+    }
+    return keys
 }
 
 /**
