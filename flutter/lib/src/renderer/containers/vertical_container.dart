@@ -4,6 +4,7 @@ import '../../models/enums.dart';
 import '../../models/native_display_node.dart';
 import '../../models/style.dart';
 import '../native_display_renderer.dart';
+import '../sizing_plan.dart';
 
 class VerticalContainer extends StatelessWidget {
   final NativeDisplayContainer node;
@@ -50,8 +51,15 @@ class VerticalContainer extends StatelessWidget {
 
       // Percent width relative to the column width — FractionallySizedBox works
       // here because Column provides tight width constraints to its children.
+      // When aspectRatio is active, width is the driver (AspectRatio derives
+      // height from it), so width% is still applied. In the rare height-driven
+      // inverse case the plan skips width — but there width is null anyway.
+      final plan = resolveSizingPlan(child.layout);
       final w = child.layout?.width;
-      if (w != null && w.special == null && w.unit == DimensionUnit.percent) {
+      if (plan.applyWidth &&
+          w != null &&
+          w.special == null &&
+          w.unit == DimensionUnit.percent) {
         renderer = FractionallySizedBox(
           widthFactor: w.value / 100.0,
           alignment: Alignment.topLeft,
