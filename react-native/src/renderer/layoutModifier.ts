@@ -88,18 +88,46 @@ function isFixedDimension(dim?: Dimension): boolean {
 export function resolveLayoutStyle(layout: Layout, rootHeightPx: number): ViewStyle {
   const style: ViewStyle = {};
 
-  // aspectRatio overrides percent dimensions — parity with Android (Compose
-  // modifier order), iOS (SwiftUI frame) and Flutter (AspectRatio widget): an
-  // aspectRatio node takes the full available parent width and derives
-  // height = width / aspectRatio, ignoring any width.percent / height.percent.
-  // aspectRatio is skipped ONLY when BOTH width AND height are fixed (dp/sp/px)
-  // simultaneously — then the fixed box defines the size.
+  // aspectRatio honors the resolved width and derives height — parity with the
+  // Android reference (applySizing / resolveSizingPlan), iOS (SwiftUI frame) and
+  // Flutter (AspectRatio widget). When aspectRatio is set (and > 0) AND width/
+  // height are NOT both fixed (dp/sp/px), the node resolves its WIDTH against the
+  // parent (honoring width percent / match_parent) and derives
+  // height = resolvedWidth / aspectRatio — any explicit height.percent is
+  // IGNORED (the height style is omitted so Yoga derives it from width + ratio).
+  // The rare height-only case (width absent, height present) inverts: the HEIGHT
+  // is honored and the width is derived. aspectRatio is skipped ONLY when BOTH
+  // width AND height are fixed (dp/sp/px) — then the fixed box defines the size.
   const bothFixed =
     isFixedDimension(layout.width) && isFixedDimension(layout.height);
+  const aspectRatioActive =
+    layout.aspectRatio != null && layout.aspectRatio > 0 && !bothFixed;
 
-  if (layout.aspectRatio != null && !bothFixed) {
-    style.width = '100%';
-    style.aspectRatio = layout.aspectRatio;
+  if (aspectRatioActive) {
+    const heightDriven = layout.width == null && layout.height != null;
+    if (heightDriven) {
+      // Honor the height; Yoga derives width = height * aspectRatio.
+      const height = resolveDimension(layout.height);
+      if (height === MATCH_PARENT_MARKER) {
+        style.height = '100%';
+      } else if (height !== undefined) {
+        style.height = height as number | `${number}%`;
+      }
+    } else {
+      // Width-driven (default): honor the width (percent / match_parent / fixed);
+      // Yoga derives height = width / aspectRatio. The explicit height is omitted.
+      const width = resolveDimension(layout.width);
+      if (width === MATCH_PARENT_MARKER) {
+        style.width = '100%';
+      } else if (width !== undefined) {
+        style.width = width as number | `${number}%`;
+        // Stop a sibling from squeezing an explicit-width box in a row.
+        style.flexShrink = 0;
+      }
+      // width absent -> no explicit width; Yoga fills the available width, matching
+      // the Android reference (null width -> fillMaxWidth, then aspectRatio).
+    }
+    style.aspectRatio = layout.aspectRatio!;
   } else {
     const width = resolveDimension(layout.width);
     if (width === MATCH_PARENT_MARKER) {

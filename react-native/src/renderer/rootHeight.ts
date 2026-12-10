@@ -31,8 +31,8 @@ export function resolveRootWidthDp(
  *   5. screen height
  *
  * RN previously used the MEASURED view height, which over-sizes the anchor for
- * aspectRatio roots: the box renders at full width, but native anchors on the
- * declared percent width — so percent fonts came out too large (fewer text lines).
+ * aspectRatio roots: native anchors on the declared (percent) width, not the
+ * measured height — so percent fonts came out too large (fewer text lines).
  */
 export function resolveRootHeightDp(
   rootLayout: Layout | undefined,
