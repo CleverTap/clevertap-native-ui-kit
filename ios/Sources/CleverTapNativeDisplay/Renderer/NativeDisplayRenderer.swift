@@ -1319,82 +1319,12 @@ struct LayoutModifier: ViewModifier {
         }
     }
 
-    /// Resolves the final width and height, deriving the missing dimension from aspect ratio
-    /// when the other dimension is a known value. Matches Android's behavior where
-    /// Modifier.aspectRatio is applied BEFORE sizing constraints, so it wins over
-    /// percentage-based dimensions.
-    ///
-    /// Aspect ratio is only skipped when both dimensions are truly fixed (DP/PX/SP),
-    /// matching Android's `doesNotHaveFixedWidth = !(hasFixedWidth && hasFixedHeight)`.
+    /// Resolves the final width and height when `aspectRatio` is active, deriving the
+    /// non-driving dimension from the ratio. Delegates to the pure, unit-testable
+    /// `resolveLayoutSizing(layout:parentSize:)` (parity with Android `resolveSizingPlan`).
     private func resolvedDimensions() -> (width: CGFloat?, height: CGFloat?, useAspectRatioModifier: Bool) {
-        let explicitWidth = calculateWidth()
-        let explicitHeight = calculateHeight()
-        guard let ratio = calculateAspectRatio() else {
-            return (explicitWidth, explicitHeight, false)
-        }
-
-        // Check if both dimensions use truly fixed units (DP/PX/SP, not percent).
-        // Matches Android: hasFixedWidth = unit in [DP, PX] && special == null
-        let widthIsFixed = layout?.width.map { $0.special == nil && $0.unit != .percent } ?? false
-        let heightIsFixed = layout?.height.map { $0.special == nil && $0.unit != .percent } ?? false
-
-        if widthIsFixed && heightIsFixed {
-            // Both dimensions are absolute — aspect ratio is ignored (matches Android)
-            return (explicitWidth, explicitHeight, false)
-        }
-
-        if let w = explicitWidth {
-            // When width is percent (not fixed dp/px/sp), aspect ratio wins: fill parent width.
-            // Matches resolveRootWidth() rule: "Aspect ratio present → percent is ignored, width fills parent."
-            let frameWidth = widthIsFixed ? w : parentSize.width
-            return (frameWidth, frameWidth / ratio, false)
-        }
-        if let h = explicitHeight {
-            // Height known → derive width from aspect ratio
-            return (h * ratio, h, false)
-        }
-        // Both unresolved (match_parent/wrap_content) → fall back to SwiftUI modifier
-        return (nil, nil, true)
-    }
-
-    private func calculateWidth() -> CGFloat? {
-        guard let width = layout?.width else { return nil }
-
-        if let special = width.special {
-            switch special {
-            case .wrapContent:
-                return nil
-            case .matchParent:
-                return nil // Use maxWidth instead
-            }
-        }
-
-        switch width.unit {
-        case .dp, .px, .sp:
-            return width.value > 0 ? width.value : nil
-        case .percent:
-            return parentSize.width * width.value / 100
-        }
-    }
-
-    private func calculateHeight() -> CGFloat? {
-        guard let height = layout?.height else { return nil }
-
-        if let special = height.special {
-            switch special {
-            case .wrapContent:
-                return nil
-            case .matchParent:
-                return nil // Use maxHeight instead
-            }
-        }
-
-        switch height.unit {
-        case .dp, .px, .sp:
-            return height.value > 0 ? height.value : nil
-        case .percent:
-            return parentSize.height * height.value / 100
-        }
+        let resolved = resolveLayoutSizing(layout: layout, parentSize: parentSize)
+        return (resolved.width, resolved.height, resolved.useAspectRatioModifier)
     }
 
     private func calculateMaxWidth() -> CGFloat? {
@@ -1479,6 +1409,119 @@ struct LayoutModifier: ViewModifier {
         guard let dimension = dimension else { return false }
         return dimension.special == nil && dimension.unit != .percent
     }
+}
+
+// MARK: - Aspect-Ratio Sizing (pure, testable)
+
+/// The sizing decision produced by `resolveLayoutSizing` for a node's `Layout`.
+///
+/// - `width` / `height`: the frame values to pin, or `nil` when a dimension is
+///   intentionally left flexible (`wrap_content` / `match_parent`).
+/// - `useAspectRatioModifier`: when `true`, neither dimension could be resolved
+///   numerically, so the renderer falls back to SwiftUI's
+///   `.aspectRatio(ratio, contentMode:)` modifier to shape the box.
+struct ResolvedSizing: Equatable {
+    let width: CGFloat?
+    let height: CGFloat?
+    let useAspectRatioModifier: Bool
+}
+
+/// Pure sizing resolution — the iOS mirror of Android's `resolveSizingPlan`
+/// (`ModifierExtensions.kt`). Kept free-standing and side-effect-free so the
+/// aspectRatio ordering can be unit-tested with concrete parent sizes.
+///
+/// Rule (parity with Android, and with the iOS root contract
+/// `NativeDisplayRenderer.resolveRootHeightPx`): when `aspectRatio` is set, `> 0`,
+/// and width/height are **not both fixed** (dp/px/sp), the node resolves its
+/// DRIVING dimension against the parent — honoring `width` percent /
+/// `match_parent` — and DERIVES the other dimension from the ratio, IGNORING any
+/// explicit value on the derived dimension:
+/// - **width-driven** (default): `width = resolvedWidth`, `height = resolvedWidth / ratio`.
+///   Any explicit `height` percent is ignored.
+/// - **height-driven** (`width == nil && height != nil`): `height = resolvedHeight`,
+///   `width = resolvedHeight * ratio`.
+///
+/// aspectRatio is skipped only when BOTH width AND height are fixed (dp/px/sp)
+/// simultaneously — then both dimensions are honored as-is.
+func resolveLayoutSizing(layout: Layout?, parentSize: CGSize) -> ResolvedSizing {
+    let explicitWidth = resolveDimensionValue(layout?.width, parent: parentSize.width)
+    let explicitHeight = resolveDimensionValue(layout?.height, parent: parentSize.height)
+
+    guard let ratio = activeAspectRatio(layout) else {
+        // No active aspectRatio (unset, ≤ 0, or both dims fixed) → honor both as-is.
+        return ResolvedSizing(width: explicitWidth, height: explicitHeight, useAspectRatioModifier: false)
+    }
+
+    // Height-only inverse: derive width from the resolved height.
+    let heightDriven = layout?.width == nil && layout?.height != nil
+    if heightDriven, let h = explicitHeight {
+        return ResolvedSizing(width: h * ratio, height: h, useAspectRatioModifier: false)
+    }
+
+    // Width-driven (default): resolve the driving width honoring percent /
+    // match_parent, then derive height = width / ratio. Any explicit height% is
+    // discarded. (This is the dashboard case: width 69%, height 38%, ratio 1.3333
+    // → width = parentWidth × 69%, height = that / 1.3333, the 38% ignored.)
+    if let drivingWidth = resolveDrivingWidth(layout?.width, parent: parentSize.width) {
+        return ResolvedSizing(width: drivingWidth, height: drivingWidth / ratio, useAspectRatioModifier: false)
+    }
+
+    // Driving dimension unresolved (wrap_content, or match_parent with an unknown
+    // parent width) → let SwiftUI's `.aspectRatio` modifier shape the box.
+    return ResolvedSizing(width: nil, height: nil, useAspectRatioModifier: true)
+}
+
+/// Resolve a dimension to a concrete point value, or `nil` when flexible.
+/// `match_parent` / `wrap_content` resolve to `nil` (handled via maxWidth/maxHeight).
+/// Mirrors `LayoutModifier.calculateWidth()` / `calculateHeight()`.
+private func resolveDimensionValue(_ dimension: Dimension?, parent: CGFloat) -> CGFloat? {
+    guard let dimension = dimension else { return nil }
+    if dimension.special != nil { return nil }
+    switch dimension.unit {
+    case .dp, .px, .sp:
+        return dimension.value > 0 ? dimension.value : nil
+    case .percent:
+        return parent * dimension.value / 100
+    }
+}
+
+/// Resolve the width that DRIVES aspectRatio height derivation. Unlike
+/// `resolveDimensionValue`, `match_parent` resolves to the full parent width (so a
+/// height can be derived from it) rather than `nil`.
+private func resolveDrivingWidth(_ width: Dimension?, parent: CGFloat) -> CGFloat? {
+    guard let width = width else { return nil }
+    if let special = width.special {
+        switch special {
+        case .matchParent:
+            return parent > 0 ? parent : nil
+        case .wrapContent:
+            return nil
+        }
+    }
+    switch width.unit {
+    case .dp, .px, .sp:
+        return width.value > 0 ? width.value : nil
+    case .percent:
+        return parent * width.value / 100
+    }
+}
+
+/// The active aspect ratio for a layout, or `nil` when aspectRatio is unset, `≤ 0`,
+/// or BOTH width and height are truly fixed (dp/px/sp). Mirrors
+/// `LayoutModifier.calculateAspectRatio()`.
+private func activeAspectRatio(_ layout: Layout?) -> CGFloat? {
+    guard let aspectRatio = layout?.aspectRatio, aspectRatio > 0 else { return nil }
+    let widthFixed = isFixedDimension(layout?.width)
+    let heightFixed = isFixedDimension(layout?.height)
+    if widthFixed && heightFixed { return nil }
+    return aspectRatio
+}
+
+/// A dimension is "fixed" when it uses an absolute unit (dp/px/sp), not percent
+/// and not a special (`match_parent` / `wrap_content`).
+private func isFixedDimension(_ dimension: Dimension?) -> Bool {
+    guard let dimension = dimension else { return false }
+    return dimension.special == nil && dimension.unit != .percent
 }
 
 // MARK: - Decoration Modifier
