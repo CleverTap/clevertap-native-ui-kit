@@ -1,3 +1,5 @@
+import '../internal/nd_logger.dart';
+
 enum ContainerType {
   vertical,
   horizontal,
@@ -198,6 +200,13 @@ enum AnimationType {
   fadeScaleIn,
   fadeSlideIn;
 
+  // Lenient parse for the animation-config enums only (AnimationType, Easing):
+  // the backend may send an invalid animation value (e.g. type: "instant").
+  // An unknown value must NOT throw or fail the whole config parse — it maps to
+  // the safe "no animation" default and logs a warning naming the bad value.
+  // This mirrors Android's AnimationTypeSerializer (tag "NDAnimationEnum").
+  // Structural enums (container/element/dimension types) deliberately keep their
+  // own defaults and are out of scope here.
   static AnimationType fromJson(String value) => switch (value) {
         'none' => none,
         'fade_in' => fadeIn,
@@ -208,9 +217,20 @@ enum AnimationType {
         'scale_in' => scaleIn,
         'fade_scale_in' => fadeScaleIn,
         'fade_slide_in' => fadeSlideIn,
-        _ => none,
+        _ => _unknown(value),
       };
+
+  static AnimationType _unknown(String value) {
+    NDLogger.w(
+      _animationEnumLogTag,
+      "Unknown animation type '$value'; falling back to AnimationType.none (no animation)",
+    );
+    return none;
+  }
 }
+
+/// Shared log tag for lenient animation-enum fallbacks — matches Android.
+const String _animationEnumLogTag = 'NDAnimationEnum';
 
 enum Easing {
   linear,
@@ -229,8 +249,21 @@ enum Easing {
         'ease_in_back' => easeInBack,
         'ease_out_back' => easeOutBack,
         'spring' => spring,
-        _ => easeOut,
+        // An unknown easing value falls back to linear (parity with Android's
+        // EasingSerializer) and warns. Note: the absent-easing-key default is
+        // still ease_out — NDAnimation.fromJson substitutes 'ease_out' when the
+        // key is missing, so this fallback only fires on a present-but-invalid
+        // value, never on omission.
+        _ => _unknown(value),
       };
+
+  static Easing _unknown(String value) {
+    NDLogger.w(
+      _animationEnumLogTag,
+      "Unknown easing '$value'; falling back to Easing.linear",
+    );
+    return linear;
+  }
 }
 
 enum GradientType {
