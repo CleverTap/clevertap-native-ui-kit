@@ -1,5 +1,7 @@
 package com.clevertap.android.nativedisplay.bridge
 
+import com.clevertap.android.nativedisplay.models.AnimationType
+import com.clevertap.android.nativedisplay.models.Easing
 import com.clevertap.android.nativedisplay.models.ElementType
 import com.clevertap.android.nativedisplay.models.NativeDisplayElement
 import org.junit.Assert.*
@@ -430,5 +432,86 @@ class NativeDisplayConfigParserTest {
 
         assertNotNull(unit)
         assertEquals("unit_unknown", unit!!.unitId)
+    }
+
+    // -- Lenient animation enums: invalid backend values must not break the parse --
+
+    @Test
+    fun `tryParse with invalid animation type and easing falls back without failing parse`() {
+        val json = """
+            {
+                "wzrk_id": "unit_anim",
+                "native_display_config": {
+                    "root": {
+                        "type": "element",
+                        "id": "txt1",
+                        "elementType": "text",
+                        "bindings": { "text": "Hello" },
+                        "layout": {
+                            "width": { "special": "match_parent" },
+                            "height": { "special": "wrap_content" }
+                        },
+                        "animation": {
+                            "type": "instant",
+                            "easing": "bogus",
+                            "duration": 500,
+                            "delay": 100
+                        }
+                    }
+                }
+            }
+        """.trimIndent()
+
+        val unit = parser.tryParse(json)
+
+        // Parse must succeed (no exception) and surrounding config stays intact.
+        assertNotNull(unit)
+        assertEquals("unit_anim", unit!!.unitId)
+        val root = unit.config.root as NativeDisplayElement
+        assertEquals(ElementType.TEXT, root.elementType)
+        assertEquals("Hello", root.bindings["text"])
+
+        // Invalid animation values fall back to safe defaults rather than throwing.
+        val animation = root.animation
+        assertNotNull(animation)
+        assertEquals(AnimationType.NONE, animation!!.type)
+        assertEquals(Easing.LINEAR, animation.easing)
+        // Non-enum animation fields are untouched by the lenient enum fallback.
+        assertEquals(500L, animation.duration)
+        assertEquals(100L, animation.delay)
+    }
+
+    @Test
+    fun `tryParse with valid animation type and easing decodes exact values`() {
+        val json = """
+            {
+                "wzrk_id": "unit_anim_ok",
+                "native_display_config": {
+                    "root": {
+                        "type": "element",
+                        "id": "txt1",
+                        "elementType": "text",
+                        "bindings": { "text": "Hi" },
+                        "layout": {
+                            "width": { "special": "match_parent" },
+                            "height": { "special": "wrap_content" }
+                        },
+                        "animation": {
+                            "type": "fade_in",
+                            "easing": "ease_in_out"
+                        }
+                    }
+                }
+            }
+        """.trimIndent()
+
+        val unit = parser.tryParse(json)
+
+        assertNotNull(unit)
+        val root = unit!!.config.root as NativeDisplayElement
+        val animation = root.animation
+        assertNotNull(animation)
+        assertEquals(AnimationType.FADE_IN, animation!!.type)
+        assertEquals(Easing.EASE_IN_OUT, animation.easing)
     }
 }
