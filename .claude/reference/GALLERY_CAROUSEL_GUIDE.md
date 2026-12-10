@@ -290,7 +290,11 @@ Established by code audit + on-device verification (Android). These are the gaps
 
 - `containerType: "gallery"` requires `children`; `galleryConfig` optional (defaults apply).
 - Sibling slide `id`s must be unique.
-- `animation.type` is a strict enum (`none, fade_in, slide_in_left/right/top/bottom, scale_in,
-  fade_scale_in, fade_slide_in`) — `instant` is **not** valid. Android/iOS reject it; Flutter
-  silently defaults to `none` (align to strict or document the leniency).
-- `aspectRatio` on the gallery root overrides `width/height` percent (defines the carousel box).
+- `animation.type` values are `none, fade_in, slide_in_left/right/top/bottom, scale_in,
+  fade_scale_in, fade_slide_in`. An **invalid** value (e.g. `instant`) no longer fails the
+  parse — all platforms fall back to `none` + a warning (and invalid `easing` → `linear`).
+  Full contract → `ANIMATION_GUIDE.md`.
+- `aspectRatio` resolves a node's box **width-first**: `width%` is **honoured** (resolved vs the
+  parent; `100%` → full available width), then `height = resolvedWidth / aspectRatio`; any
+  explicit `height%` is ignored. On the gallery root this defines the carousel box. Full rule →
+  `CLAUDE_CODE_REFERENCE_ACTUAL.md` (aspectRatio Sizing Resolution Priority).

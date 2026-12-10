@@ -254,6 +254,7 @@ Read these files on-demand — only when your task requires the detail. Do not l
 | `.claude/reference/CLAUDE_CODE_REFERENCE_ACTUAL.md` | Implementing any feature; verifying type definitions or schema rules |
 | `.claude/reference/COMPONENTS_GUIDE.md` | Writing JSON for containers/elements; GIF or VIDEO-specific behaviour |
 | `.claude/reference/GALLERY_CAROUSEL_GUIDE.md` | **Source of truth** for any GALLERY/carousel work — modes, `galleryConfig`, per-slide width/height, dashboard contract, and the cross-platform fixes to make |
+| `.claude/reference/ANIMATION_GUIDE.md` | **Source of truth** for the `animation` block — types, easing, wire values, the invalid-value resilience contract, and cross-platform parity |
 | `.claude/reference/JSON_STRUCTURE_REFERENCE.md` | Generating or validating test JSON; unsure about schema rules |
 | `.claude/reference/STYLE_THEMING_GUIDE.md` | Working on styles, themes, backgrounds, or cross-platform consistency |
 | `.claude/reference/CLAUDE_CODE_PATTERNS.md` | Implementing parser, StyleResolver, VariableEvaluator, or layout calculation |

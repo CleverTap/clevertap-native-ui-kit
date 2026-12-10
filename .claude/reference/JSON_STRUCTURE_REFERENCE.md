@@ -522,7 +522,7 @@ Aspect ratios automatically calculate one dimension based on the other, maintain
 - `aspectRatio` = width / height
 - If `width` is **fixed (dp/sp/px)** + `aspectRatio`: height = fixedWidth / aspectRatio
 - If `height` is **fixed (dp/sp/px)** + `aspectRatio`: width = fixedHeight × aspectRatio
-- If `width` is **percent** + `aspectRatio`: **percent is ignored**; node uses full parent width; height = parentWidth / aspectRatio
+- If `width` is **percent** + `aspectRatio`: **width% is honored** (resolved against the parent width); height = resolvedWidth / aspectRatio; any explicit `height` is ignored
 - If no explicit dimensions + `aspectRatio`: uses full parent width; height = parentWidth / aspectRatio
 - Common ratios: `1.0` (square), `1.777` (16:9), `0.75` (3:4 portrait)
 

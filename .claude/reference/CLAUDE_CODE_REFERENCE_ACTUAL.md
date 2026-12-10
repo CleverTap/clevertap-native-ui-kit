@@ -71,18 +71,18 @@ Dimension {
 
 ### aspectRatio Sizing Resolution Priority
 
-`aspectRatio` is applied **before** explicit width/height. Rules in priority order:
+When `aspectRatio` is set (and width/height are **not both** fixed), the SDK resolves the **driving** dimension against the parent and **derives** the other from the ratio — width-driven by default. Rules in priority order:
 
 | Scenario | Result |
 |---|---|
 | Both width AND height fixed (dp/sp/px) | `aspectRatio` skipped; explicit dims win |
-| Only height fixed (dp/sp/px) | width = `fixedHeight × aspectRatio` |
-| Only width fixed (dp/sp/px) | height = `fixedWidth / aspectRatio` |
-| width is percent (any) + aspectRatio | **percent ignored**; uses full parent width; height = `parentWidth / aspectRatio` |
-| height is percent + aspectRatio | AR-derived height used; percent height ignored |
+| Only height fixed (dp/sp/px), no width | **height-driven**: width = `fixedHeight × aspectRatio` |
+| Only width fixed (dp/sp/px) | **width-driven**: height = `fixedWidth / aspectRatio` |
+| width present (percent / match_parent) + aspectRatio | **width-driven**: `width%` **honored** (resolved vs parent width); height = `resolvedWidth / aspectRatio`; any explicit `height` ignored |
+| height present, width absent + aspectRatio | **height-driven**: `height` honored; width = `resolvedHeight × aspectRatio` |
 | No explicit width or height | uses full parent width; height = `parentWidth / aspectRatio` |
 
-> **⚠️ `width.percent` is ignored when `aspectRatio` is present.** This is identical on Android (Compose modifier ordering), iOS (guard check), and Flutter (`_effectiveWidth` returns `availableWidth` when AR set).
+> **⚠️ `width.percent` is HONORED when `aspectRatio` is present; the explicit `height` is what's ignored** (height is derived from the resolved width). Identical across Android, iOS, Flutter, and React Native — each resolves width against the parent, then derives `height = resolvedWidth / aspectRatio`. This matches the SDK root contract (`resolveRootHeightPx` already derives root height from the resolved width).
 
 ### Offset Object (For Positioning)
 ```kotlin
