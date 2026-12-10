@@ -1,7 +1,14 @@
 package com.clevertap.android.nativedisplay.models
 
+import com.clevertap.android.nativedisplay.internal.NDLogger
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 /**
  * Types of containers that can be rendered.
@@ -268,7 +275,7 @@ enum class IndicatorPosition {
  * Animation types for component entrance effects.
  * Each component animates independently on first appearance.
  */
-@Serializable
+@Serializable(with = AnimationTypeSerializer::class)
 enum class AnimationType {
     @SerialName("none")
     NONE,
@@ -306,7 +313,7 @@ enum class AnimationType {
  * Easing functions for animations.
  * Maps to Compose's built-in easing functions.
  */
-@Serializable
+@Serializable(with = EasingSerializer::class)
 enum class Easing {
     @SerialName("linear")
     LINEAR,
@@ -325,4 +332,108 @@ enum class Easing {
 
     @SerialName("ease_out_back")
     EASE_OUT_BACK
+}
+
+// ---------------------------------------------------------------------------
+// Lenient serializers for animation enums.
+//
+// Scope note: these lenient fallbacks are intentionally limited to the
+// animation-config enums (AnimationType, Easing). Structural enums such as
+// ContainerType / ElementType / DimensionUnit deliberately keep strict
+// (throwing) serialization — an unknown container/element type is a genuine
+// schema problem that should be handled as before, not silently defaulted.
+//
+// Rationale: the backend may send an invalid animation value (e.g.
+// `type: "instant"`). Strict enum decoding would throw and fail the ENTIRE
+// config parse, discarding an otherwise-renderable payload. Instead we map an
+// unknown value to a safe default (no animation) and log a WARNING naming the
+// bad value, so the rest of the config still renders.
+//
+// A custom serializer (rather than Json { coerceInputValues = true }) is used
+// deliberately: it works regardless of whether the enclosing field has a
+// default, it does not change coercion behaviour for any other enum, and it
+// lets us log the exact offending value.
+// ---------------------------------------------------------------------------
+
+private const val ANIMATION_ENUM_LOG_TAG = "NDAnimationEnum"
+
+/**
+ * Lenient [KSerializer] for [AnimationType]. Serializes to the entry's
+ * `@SerialName` string; deserializes a known serial-name string to its enum
+ * value, and any unknown/invalid value to [AnimationType.NONE] after logging a
+ * warning. Never throws on an unrecognized value.
+ */
+internal object AnimationTypeSerializer : KSerializer<AnimationType> {
+
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("AnimationType", PrimitiveKind.STRING)
+
+    private val bySerialName: Map<String, AnimationType> = mapOf(
+        "none" to AnimationType.NONE,
+        "fade_in" to AnimationType.FADE_IN,
+        "slide_in_left" to AnimationType.SLIDE_IN_LEFT,
+        "slide_in_right" to AnimationType.SLIDE_IN_RIGHT,
+        "slide_in_top" to AnimationType.SLIDE_IN_TOP,
+        "slide_in_bottom" to AnimationType.SLIDE_IN_BOTTOM,
+        "scale_in" to AnimationType.SCALE_IN,
+        "fade_scale_in" to AnimationType.FADE_SCALE_IN,
+        "fade_slide_in" to AnimationType.FADE_SLIDE_IN
+    )
+
+    private val toSerialName: Map<AnimationType, String> =
+        bySerialName.entries.associate { (name, value) -> value to name }
+
+    override fun serialize(encoder: Encoder, value: AnimationType) {
+        encoder.encodeString(toSerialName.getValue(value))
+    }
+
+    override fun deserialize(decoder: Decoder): AnimationType {
+        val raw = decoder.decodeString()
+        return bySerialName[raw] ?: run {
+            NDLogger.w(
+                ANIMATION_ENUM_LOG_TAG,
+                "Unknown animation type '$raw'; falling back to AnimationType.NONE (no animation)"
+            )
+            AnimationType.NONE
+        }
+    }
+}
+
+/**
+ * Lenient [KSerializer] for [Easing]. Serializes to the entry's `@SerialName`
+ * string; deserializes a known serial-name string to its enum value, and any
+ * unknown/invalid value to [Easing.LINEAR] after logging a warning. Never
+ * throws on an unrecognized value.
+ */
+internal object EasingSerializer : KSerializer<Easing> {
+
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("Easing", PrimitiveKind.STRING)
+
+    private val bySerialName: Map<String, Easing> = mapOf(
+        "linear" to Easing.LINEAR,
+        "ease_in" to Easing.EASE_IN,
+        "ease_out" to Easing.EASE_OUT,
+        "ease_in_out" to Easing.EASE_IN_OUT,
+        "ease_in_back" to Easing.EASE_IN_BACK,
+        "ease_out_back" to Easing.EASE_OUT_BACK
+    )
+
+    private val toSerialName: Map<Easing, String> =
+        bySerialName.entries.associate { (name, value) -> value to name }
+
+    override fun serialize(encoder: Encoder, value: Easing) {
+        encoder.encodeString(toSerialName.getValue(value))
+    }
+
+    override fun deserialize(decoder: Decoder): Easing {
+        val raw = decoder.decodeString()
+        return bySerialName[raw] ?: run {
+            NDLogger.w(
+                ANIMATION_ENUM_LOG_TAG,
+                "Unknown easing '$raw'; falling back to Easing.LINEAR"
+            )
+            Easing.LINEAR
+        }
+    }
 }

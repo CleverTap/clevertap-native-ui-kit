@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,18 +42,27 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.clevertap.android.nativedisplay.evaluator.VariableEvaluator
 import com.clevertap.android.nativedisplay.handler.ActionHandler
+import com.clevertap.android.nativedisplay.internal.NDLogger
 import com.clevertap.android.nativedisplay.listener.NativeDisplayComponentListener
 import com.clevertap.android.nativedisplay.models.ArrowStyle
+import com.clevertap.android.nativedisplay.models.Dimension
+import com.clevertap.android.nativedisplay.models.DimensionUnit
 import com.clevertap.android.nativedisplay.models.GalleryConfig
 import com.clevertap.android.nativedisplay.models.GalleryMode
 import com.clevertap.android.nativedisplay.models.IndicatorPosition
 import com.clevertap.android.nativedisplay.models.IndicatorShape
 import com.clevertap.android.nativedisplay.models.IndicatorStyle
+import com.clevertap.android.nativedisplay.models.Layout
 import com.clevertap.android.nativedisplay.models.NativeDisplayContainer
+import com.clevertap.android.nativedisplay.models.NativeDisplayElement
+import com.clevertap.android.nativedisplay.models.NativeDisplayNode
 import com.clevertap.android.nativedisplay.models.Orientation
+import com.clevertap.android.nativedisplay.models.SnapBehavior
+import com.clevertap.android.nativedisplay.models.SpecialDimension
 import com.clevertap.android.nativedisplay.models.Style
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.coroutines.delay
@@ -150,6 +159,7 @@ internal fun RenderSnappingGallery(
     if (container.children.isEmpty()) return
 
     val pageCount = container.children.size
+    val slideKeys = remember(container.children) { collisionSafeSlideKeys(container.children) }
     val initialPage = config.initialPage.coerceIn(0, maxOf(0, pageCount - 1))
     val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
     val scope = rememberCoroutineScope()
@@ -221,7 +231,7 @@ internal fun RenderSnappingGallery(
                                      else PaddingValues(0.dp),
                     horizontalArrangement = Arrangement.spacedBy(config.spacing.dp),
                 ) {
-                    itemsIndexed(container.children, key = { _, child -> child.id }) { _, child ->
+                    itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                         Box(modifier = Modifier.width(pageWidth)) {
                             RenderNode(
                                 node = child,
@@ -243,7 +253,7 @@ internal fun RenderSnappingGallery(
                                      else PaddingValues(0.dp),
                     verticalArrangement = Arrangement.spacedBy(config.spacing.dp),
                 ) {
-                    itemsIndexed(container.children, key = { _, child -> child.id }) { _, child ->
+                    itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                         Box(modifier = Modifier.height(pageHeight)) {
                             RenderNode(
                                 node = child,
@@ -328,11 +338,26 @@ private fun LazyListState.currentPageByViewportCenter(): Int {
 }
 
 /**
- * Mode 2: Free Flow - Independent Sizing
- * - Items define their own size via Layout properties
- * - Natural scrolling, no snap, no peek
- * - Use case: Tag lists, chips, varying-width items
+ * Mode 2: Free Flow - per-slide sizing (the dashboard carousel mode).
+ *
+ * Each slide keeps **its own `width`** (horizontal) / `height` (vertical). A
+ * percent value resolves against the *resolved* carousel content extent — the
+ * gallery box is bounded up front (via `aspectRatio` on the root), so
+ * `BoxWithConstraints` gives us a definite `maxWidth`/`maxHeight` and we compute
+ * each slide's main-axis size **explicitly** as `carousel × percent / 100`.
+ *
+ * This is the W1 fix: previously the child's `width.percent` reached
+ * `applySizing` as `fillMaxWidth(fraction)`, which measures against the LazyRow's
+ * *unbounded* main axis and collapses the slide to ~0. We now size the slide
+ * `Box` explicitly and neutralise the child's own main-axis dimension so the
+ * fraction is never applied against the scroll axis.
+ *
+ * W2: flow-mode chrome (arrows / dots / autoscroll / loop), full-height default
+ * for slides with no declared height, and optional snap-to-viewport.
+ *
+ * Use cases: dashboard carousels (per-slide % width + peek), tag lists, chips.
  */
+@SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 internal fun RenderFreeFlowGallery(
     container: NativeDisplayContainer,
@@ -346,40 +371,110 @@ internal fun RenderFreeFlowGallery(
 ) {
     if (container.children.isEmpty()) return
 
-    if (config.orientation == Orientation.HORIZONTAL) {
-        LazyRow(
-            modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(config.spacing.dp)
-        ) {
-            items(container.children, key = { it.id }) { child ->
-                RenderNode(
-                    node = child,
-                    resolvedStyles = resolvedStyles,
-                    evaluator = evaluator,
-                    modifier = Modifier,
-                    actionHandler = actionHandler,
-                    componentListener = componentListener,
-                    rootHeightPx = rootHeightPx,
-                )
+    val pageCount = container.children.size
+    val slideKeys = remember(container.children) { collisionSafeSlideKeys(container.children) }
+    val initialPage = config.initialPage.coerceIn(0, maxOf(0, pageCount - 1))
+    val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
+    val snapToViewport = config.isFlowSnapEnabled()
+
+    // W7 parity: in a peek carousel ~2.5 slides are visible, so the viewport
+    // center lands on the 2nd slide (index 1) at rest. The "current" slide for
+    // dots / arrows must instead be the LEADING (first-visible) slide — index 0
+    // at rest — matching snap targeting. Snapping keeps viewport-center.
+    val currentPage by remember(lazyListState) {
+        derivedStateOf { lazyListState.nearestLeadingEdgeIndex() }
+    }
+
+    BoxWithConstraints(modifier = modifier) {
+        val carouselWidth = this.maxWidth
+        val carouselHeight = this.maxHeight
+        // A gallery box with no aspectRatio / fixed cross-axis (e.g. a tag-list
+        // free_flow with wrap-content height) has an unbounded cross axis. Only
+        // stretch slides to it when it is actually bounded; otherwise keep the
+        // pre-existing wrap behaviour so those galleries don't collapse/overflow.
+        val widthBounded = this.constraints.hasBoundedWidth
+        val heightBounded = this.constraints.hasBoundedHeight
+
+        if (config.orientation == Orientation.HORIZONTAL) {
+            LazyRow(
+                state = lazyListState,
+                modifier = if (heightBounded) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(config.spacing.dp),
+            ) {
+                itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
+                    val slideWidth = if (widthBounded) {
+                        slideMainAxisDp(child.layout?.width, carouselWidth)
+                    } else null
+                    val fillCross = heightBounded && child.shouldFillCrossAxis(horizontal = true)
+                    val slideChild = child.withSlideLayout(
+                        forceFillMain = slideWidth != null,
+                        forceFillCross = fillCross,
+                        horizontal = true,
+                    )
+                    var boxMod: Modifier = Modifier
+                    if (slideWidth != null) boxMod = boxMod.width(slideWidth)
+                    if (fillCross) boxMod = boxMod.fillMaxHeight()
+                    Box(modifier = boxMod) {
+                        RenderNode(
+                            node = slideChild,
+                            resolvedStyles = resolvedStyles,
+                            evaluator = evaluator,
+                            modifier = Modifier,
+                            actionHandler = actionHandler,
+                            componentListener = componentListener,
+                            rootHeightPx = rootHeightPx,
+                        )
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                state = lazyListState,
+                modifier = if (widthBounded) Modifier.fillMaxSize() else Modifier.fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(config.spacing.dp),
+            ) {
+                itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
+                    val slideHeight = if (heightBounded) {
+                        slideMainAxisDp(child.layout?.height, carouselHeight)
+                    } else null
+                    val fillCross = widthBounded && child.shouldFillCrossAxis(horizontal = false)
+                    val slideChild = child.withSlideLayout(
+                        forceFillMain = slideHeight != null,
+                        forceFillCross = fillCross,
+                        horizontal = false,
+                    )
+                    var boxMod: Modifier = Modifier
+                    if (slideHeight != null) boxMod = boxMod.height(slideHeight)
+                    if (fillCross) boxMod = boxMod.fillMaxWidth()
+                    Box(modifier = boxMod) {
+                        RenderNode(
+                            node = slideChild,
+                            resolvedStyles = resolvedStyles,
+                            evaluator = evaluator,
+                            modifier = Modifier,
+                            actionHandler = actionHandler,
+                            componentListener = componentListener,
+                            rootHeightPx = rootHeightPx,
+                        )
+                    }
+                }
             }
         }
-    } else {
-        LazyColumn(
-            modifier = modifier.fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(config.spacing.dp)
-        ) {
-            items(container.children, key = { it.id }) { child ->
-                RenderNode(
-                    node = child,
-                    resolvedStyles = resolvedStyles,
-                    evaluator = evaluator,
-                    modifier = Modifier,
-                    actionHandler = actionHandler,
-                    componentListener = componentListener,
-                    rootHeightPx = rootHeightPx,
-                )
-            }
-        }
+
+        FlowGalleryBehaviors(
+            lazyListState = lazyListState,
+            config = config,
+            pageCount = pageCount,
+            currentPage = currentPage,
+            snapToViewport = snapToViewport,
+        )
+
+        FlowGalleryChrome(
+            lazyListState = lazyListState,
+            config = config,
+            pageCount = pageCount,
+            currentPage = currentPage,
+        )
     }
 }
 
@@ -390,6 +485,7 @@ internal fun RenderFreeFlowGallery(
  * - Peek via itemsPerView (2.5 = 2 full + 0.5 peek on each side)
  * - Use case: Product grids, movie posters
  */
+@SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
 internal fun RenderFreeFlowGridGallery(
     container: NativeDisplayContainer,
@@ -403,9 +499,24 @@ internal fun RenderFreeFlowGridGallery(
 ) {
     if (container.children.isEmpty()) return
 
+    val pageCount = container.children.size
+    val slideKeys = remember(container.children) { collisionSafeSlideKeys(container.children) }
+    val initialPage = config.initialPage.coerceIn(0, maxOf(0, pageCount - 1))
+    val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
+    val snapToViewport = config.isFlowSnapEnabled()
+
+    // W7 parity: drive the dots / arrows from the LEADING (first-visible) slide
+    // rather than the viewport center, so index 0 is active at initial rest in
+    // a peek grid. See RenderFreeFlowGallery for the rationale.
+    val currentPage by remember(lazyListState) {
+        derivedStateOf { lazyListState.nearestLeadingEdgeIndex() }
+    }
+
     BoxWithConstraints(modifier = modifier) {
         val containerWidth = this.maxWidth
         val containerHeight = this.maxHeight
+        val widthBounded = this.constraints.hasBoundedWidth
+        val heightBounded = this.constraints.hasBoundedHeight
 
         if (config.orientation == Orientation.HORIZONTAL) {
             // Calculate item width based on itemsPerView
@@ -423,17 +534,29 @@ internal fun RenderFreeFlowGridGallery(
             }
 
             LazyRow(
-                modifier = Modifier.fillMaxWidth(),
+                state = lazyListState,
+                modifier = if (heightBounded) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = peekOffset),
                 horizontalArrangement = Arrangement.spacedBy(config.spacing.dp)
             ) {
-                items(container.children, key = { it.id }) { child ->
-                    Box(modifier = Modifier.width(itemWidth)) {
+                itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
+                    // Grid forces every slide to the computed item width (own
+                    // width ignored). Full-height default (D1): fill the carousel
+                    // height unless the slide declares its own height/aspectRatio.
+                    val fillCross = heightBounded && child.shouldFillCrossAxis(horizontal = true)
+                    val slideChild = child.withSlideLayout(
+                        forceFillMain = true,
+                        forceFillCross = fillCross,
+                        horizontal = true,
+                    )
+                    var boxMod: Modifier = Modifier.width(itemWidth)
+                    if (fillCross) boxMod = boxMod.fillMaxHeight()
+                    Box(modifier = boxMod) {
                         RenderNode(
-                            node = child,
+                            node = slideChild,
                             resolvedStyles = resolvedStyles,
                             evaluator = evaluator,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier,
                             actionHandler = actionHandler,
                             componentListener = componentListener,
                             rootHeightPx = rootHeightPx,
@@ -457,17 +580,26 @@ internal fun RenderFreeFlowGridGallery(
             }
 
             LazyColumn(
-                modifier = Modifier.fillMaxHeight(),
+                state = lazyListState,
+                modifier = if (widthBounded) Modifier.fillMaxSize() else Modifier.fillMaxHeight(),
                 contentPadding = PaddingValues(vertical = peekOffset),
                 verticalArrangement = Arrangement.spacedBy(config.spacing.dp)
             ) {
-                items(container.children, key = { it.id }) { child ->
-                    Box(modifier = Modifier.height(itemHeight)) {
+                itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
+                    val fillCross = widthBounded && child.shouldFillCrossAxis(horizontal = false)
+                    val slideChild = child.withSlideLayout(
+                        forceFillMain = true,
+                        forceFillCross = fillCross,
+                        horizontal = false,
+                    )
+                    var boxMod: Modifier = Modifier.height(itemHeight)
+                    if (fillCross) boxMod = boxMod.fillMaxWidth()
+                    Box(modifier = boxMod) {
                         RenderNode(
-                            node = child,
+                            node = slideChild,
                             resolvedStyles = resolvedStyles,
                             evaluator = evaluator,
-                            modifier = Modifier.fillMaxHeight(),
+                            modifier = Modifier,
                             actionHandler = actionHandler,
                             componentListener = componentListener,
                             rootHeightPx = rootHeightPx,
@@ -476,7 +608,283 @@ internal fun RenderFreeFlowGridGallery(
                 }
             }
         }
+
+        FlowGalleryBehaviors(
+            lazyListState = lazyListState,
+            config = config,
+            pageCount = pageCount,
+            currentPage = currentPage,
+            snapToViewport = snapToViewport,
+        )
+
+        FlowGalleryChrome(
+            lazyListState = lazyListState,
+            config = config,
+            pageCount = pageCount,
+            currentPage = currentPage,
+        )
     }
+}
+
+/**
+ * Shared behaviours for the flow modes (`free_flow`, `free_flow_grid`):
+ * snap-to-viewport settle, auto-scroll, and loop. Kept separate from
+ * [RenderSnappingGallery], which is intentionally left unchanged.
+ */
+@Composable
+private fun FlowGalleryBehaviors(
+    lazyListState: LazyListState,
+    config: GalleryConfig,
+    pageCount: Int,
+    currentPage: Int,
+    snapToViewport: Boolean,
+) {
+    // Snap-to-viewport (leading-edge / start, per D2). Implemented with the same
+    // snapshotFlow settle approach as the snapping gallery — ABI-safe, avoids
+    // `rememberSnapFlingBehavior` whose return type changed between
+    // compose-foundation 1.6 and 1.7.
+    if (snapToViewport && pageCount > 1) {
+        LaunchedEffect(lazyListState) {
+            snapshotFlow { lazyListState.isScrollInProgress }
+                .filter { scrolling -> !scrolling }
+                .collect {
+                    val target = lazyListState.nearestLeadingEdgeIndex()
+                    val atTarget = lazyListState.firstVisibleItemIndex == target &&
+                        lazyListState.firstVisibleItemScrollOffset == 0
+                    if (!atTarget) {
+                        lazyListState.animateScrollToItem(target)
+                    }
+                }
+        }
+    }
+
+    // Auto-scroll (loops when infiniteScroll, otherwise stops at the last page).
+    if (config.autoScrollInterval > 0 && pageCount > 1) {
+        LaunchedEffect(currentPage) {
+            delay(config.autoScrollInterval)
+            val nextPage = if (config.infiniteScroll) {
+                (currentPage + 1) % pageCount
+            } else {
+                (currentPage + 1).coerceAtMost(pageCount - 1)
+            }
+            if (nextPage != currentPage) {
+                lazyListState.animateScrollToItem(nextPage)
+            }
+        }
+    }
+}
+
+/**
+ * Shared overlay chrome (navigation arrows + page indicators) for the flow modes.
+ * Reuses [RenderGalleryArrows] / [RenderGalleryIndicators] and drives a
+ * `LazyListState` directly — arrow taps scroll to the target slide's leading
+ * edge (start alignment), with wrap-around when [GalleryConfig.infiniteScroll].
+ */
+@Composable
+private fun BoxScope.FlowGalleryChrome(
+    lazyListState: LazyListState,
+    config: GalleryConfig,
+    pageCount: Int,
+    currentPage: Int,
+) {
+    val scope = rememberCoroutineScope()
+
+    if (config.showArrows && pageCount > 1) {
+        RenderGalleryArrows(
+            currentPage = currentPage,
+            pageCount = pageCount,
+            config = config,
+            onPrevious = {
+                scope.launch {
+                    val prevPage = if (config.infiniteScroll && currentPage == 0) {
+                        pageCount - 1
+                    } else {
+                        (currentPage - 1).coerceAtLeast(0)
+                    }
+                    lazyListState.animateScrollToItem(prevPage)
+                }
+            },
+            onNext = {
+                scope.launch {
+                    val nextPage = if (config.infiniteScroll && currentPage == pageCount - 1) {
+                        0
+                    } else {
+                        (currentPage + 1).coerceAtMost(pageCount - 1)
+                    }
+                    lazyListState.animateScrollToItem(nextPage)
+                }
+            },
+            modifier = Modifier.align(Alignment.Center),
+        )
+    }
+
+    if (config.showIndicators && pageCount > 1) {
+        RenderGalleryIndicators(
+            currentPage = currentPage,
+            pageCount = pageCount,
+            config = config,
+            modifier = Modifier.align(
+                when (config.indicatorStyle?.position) {
+                    IndicatorPosition.TOP -> Alignment.TopCenter
+                    IndicatorPosition.LEFT -> Alignment.CenterStart
+                    IndicatorPosition.RIGHT -> Alignment.CenterEnd
+                    else -> Alignment.BottomCenter
+                }
+            ),
+        )
+    }
+}
+
+/**
+ * Whether snap-to-viewport is enabled for the flow modes.
+ *
+ * D2 (decided): flow-mode snap aligns each slide's leading edge to the carousel
+ * content start, and it is **opt-in** — continuous free scroll is the default.
+ * `snapBehavior == none` is continuous. The model default is `center`; we also
+ * treat `center` as continuous so existing `free_flow` configs (which never
+ * snapped) do not regress and continuous remains the default. Authors opt into
+ * snap with `snapBehavior: "start"` (or `"end"`); flow snap always uses
+ * leading-edge (start) alignment regardless.
+ */
+internal fun GalleryConfig.isFlowSnapEnabled(): Boolean =
+    snapBehavior == SnapBehavior.START || snapBehavior == SnapBehavior.END
+
+/**
+ * Resolve a slide's main-axis size for the flow modes against the *resolved*
+ * carousel extent. Percent resolves explicitly (`carousel × value / 100`) so it
+ * never collapses against the scrollable list's unbounded main axis (W1).
+ *
+ * Returns `null` when the slide should size itself via its own layout
+ * (`dp`/`px`/`wrap_content`/undeclared), in which case `applySizing` handles it.
+ */
+internal fun slideMainAxisDp(dim: Dimension?, carouselMainAxis: Dp): Dp? = when {
+    dim == null -> null
+    dim.special == SpecialDimension.MATCH_PARENT -> carouselMainAxis
+    dim.special == SpecialDimension.WRAP_CONTENT -> null
+    dim.unit == DimensionUnit.PERCENT -> carouselMainAxis * (dim.value / 100f)
+    else -> null // dp/px are definite in a scrollable list — leave to applySizing
+}
+
+/**
+ * Full-height default (D1): a slide fills the full carousel cross-axis extent
+ * unless it declares its own cross-axis size (or an `aspectRatio`, which derives
+ * it). `horizontal` galleries fill height; `vertical` galleries fill width.
+ */
+internal fun NativeDisplayNode.shouldFillCrossAxis(horizontal: Boolean): Boolean {
+    val ar = layout?.aspectRatio
+    if (ar != null && ar > 0f) return false
+    return if (horizontal) layout?.height == null else layout?.width == null
+}
+
+/**
+ * Build the slide's effective layout for a flow mode. The slide `Box` owns the
+ * forced extents, so we neutralise the child's own dimension to `match_parent`
+ * (→ `fillMax*` fills the box) instead of letting `applySizing` re-apply a
+ * percent fraction against the scroll axis. Undeclared/unforced dimensions are
+ * left untouched so `dp`/`px`/`wrap_content`/`aspectRatio` still resolve normally.
+ */
+internal fun NativeDisplayNode.withSlideLayout(
+    forceFillMain: Boolean,
+    forceFillCross: Boolean,
+    horizontal: Boolean,
+): NativeDisplayNode {
+    val base = layout ?: Layout()
+    val fillMain = if (forceFillMain) Dimension.MATCH_PARENT else null
+    val fillCross = if (forceFillCross) Dimension.MATCH_PARENT else null
+    val newLayout = if (horizontal) {
+        base.copy(
+            width = fillMain ?: base.width,
+            height = fillCross ?: base.height,
+        )
+    } else {
+        base.copy(
+            height = fillMain ?: base.height,
+            width = fillCross ?: base.width,
+        )
+    }
+    return when (this) {
+        is NativeDisplayContainer -> copy(layout = newLayout)
+        is NativeDisplayElement -> copy(layout = newLayout)
+    }
+}
+
+private const val GALLERY_LOG_TAG = "NDGallery"
+
+/**
+ * Collision-safe list keys for gallery slides.
+ *
+ * `LazyRow` / `LazyColumn` require every item key to be unique — two sibling
+ * slides sharing an `id` make `key = { child.id }` throw
+ * `IllegalArgumentException: Key "..." was already used`, which hard-crashes the
+ * entire gallery (all modes). Dashboard payloads are server-driven, so a
+ * duplicate sibling id is a data error we must tolerate, not crash on.
+ *
+ * This keeps the plain `id` as the key while ids are unique (so scroll/snap
+ * state is preserved for well-formed configs), and only when a duplicate is
+ * seen falls back to a composite `"$id#$index"` key for that occurrence (the
+ * index makes it unique). No slide is ever dropped. A single warning is logged
+ * per build when any duplicate is detected.
+ */
+internal fun collisionSafeSlideKeys(children: List<NativeDisplayNode>): List<String> {
+    val seen = HashSet<String>(children.size)
+    val keys = ArrayList<String>(children.size)
+    var duplicateFound = false
+    children.forEachIndexed { index, child ->
+        val key = if (seen.add(child.id)) {
+            child.id
+        } else {
+            duplicateFound = true
+            // Guarantee uniqueness even against a (pathological) pre-existing
+            // literal "$id#$index" key by extending the candidate until it is new.
+            var candidate = "${child.id}#$index"
+            while (!seen.add(candidate)) candidate += "#"
+            candidate
+        }
+        keys.add(key)
+    }
+    if (duplicateFound) {
+        NDLogger.w(
+            GALLERY_LOG_TAG,
+            "Duplicate sibling slide id(s) detected in gallery; falling back to " +
+                "index-composite keys so the carousel renders without crashing. " +
+                "Give each slide a unique id to silence this warning.",
+        )
+    }
+    return keys
+}
+
+/**
+ * The visible item whose leading edge is closest to the viewport start. Drives
+ * the flow-mode snap-to-viewport settle (leading-edge / start alignment, D2) and
+ * the flow-mode `currentPage` that feeds the dots / arrows (W7 parity): at
+ * initial rest the leading edge is index 0, whereas the viewport center would
+ * resolve to the 2nd slide in a peek carousel.
+ */
+private fun LazyListState.nearestLeadingEdgeIndex(): Int {
+    val info = layoutInfo
+    return leadingEdgeIndex(
+        visibleIndexOffsets = info.visibleItemsInfo.map { it.index to it.offset },
+        viewportStartOffset = info.viewportStartOffset,
+        fallbackIndex = firstVisibleItemIndex,
+    )
+}
+
+/**
+ * Pure selection logic behind [nearestLeadingEdgeIndex], split out so it can be
+ * unit-tested without a composed `LazyListState`. Given the visible items as
+ * `(index, offset)` pairs (offset in the scroll direction), returns the index of
+ * the one whose leading edge sits closest to the viewport start, falling back to
+ * [fallbackIndex] when nothing is visible.
+ */
+internal fun leadingEdgeIndex(
+    visibleIndexOffsets: List<Pair<Int, Int>>,
+    viewportStartOffset: Int,
+    fallbackIndex: Int,
+): Int {
+    if (visibleIndexOffsets.isEmpty()) return fallbackIndex
+    return visibleIndexOffsets.minByOrNull { (_, offset) ->
+        kotlin.math.abs(offset - viewportStartOffset)
+    }?.first ?: fallbackIndex
 }
 
 /**

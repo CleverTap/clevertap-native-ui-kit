@@ -90,8 +90,99 @@ internal fun Modifier.applyClickable(
 }
 
 /**
+ * Decision record describing how [applySizing] should size a node, derived
+ * purely from its [Layout]. Extracted as a plain data class so the (otherwise
+ * opaque) `Modifier`-chain ordering can be unit-tested via [resolveSizingPlan].
+ *
+ * @property aspectRatioActive aspectRatio is present, > 0, and NOT both-fixed —
+ *   so the ratio drives one dimension and the other is skipped.
+ * @property ratio the aspect ratio to apply (non-null iff [aspectRatioActive]).
+ * @property heightDriven the rare height-only + aspectRatio case
+ *   (`width == null && height != null`): the height modifier is applied first and
+ *   the ratio derives the width (`matchHeightConstraintsFirst = true`). When
+ *   false and [aspectRatioActive], the width modifier is applied first and the
+ *   ratio derives the height (`matchHeightConstraintsFirst = false`).
+ * @property applyWidth whether the width modifier should be applied.
+ * @property applyHeight whether the height modifier should be applied.
+ */
+internal data class SizingPlan(
+    val aspectRatioActive: Boolean,
+    val ratio: Float?,
+    val heightDriven: Boolean,
+    val applyWidth: Boolean,
+    val applyHeight: Boolean,
+)
+
+/**
+ * Resolve the [SizingPlan] for a [Layout], without touching any Compose state.
+ *
+ * Rule (mirrors the root contract in `NativeDisplayRenderer.resolveRootHeightPx`,
+ * priority #2): when `aspectRatio` is set AND width/height are NOT both fixed
+ * (dp/px), the node resolves its **width** against the parent and **derives
+ * height from the ratio** (`height = resolvedWidth / aspectRatio`), ignoring any
+ * explicit `height` percent. The rare height-only + aspectRatio case inverts:
+ * the height is resolved and the width is derived.
+ *
+ * aspectRatio is skipped only when BOTH width AND height are fixed (dp/px)
+ * simultaneously — then both dimensions are honored as-is.
+ */
+internal fun resolveSizingPlan(layout: Layout): SizingPlan {
+    // Determine if dimensions are fixed (DP/PX, not special)
+    val hasFixedWidth = layout.width?.let {
+        it.special == null && it.unit in listOf(DimensionUnit.DP, DimensionUnit.PX)
+    } ?: false
+
+    val hasFixedHeight = layout.height?.let {
+        it.special == null && it.unit in listOf(DimensionUnit.DP, DimensionUnit.PX)
+    } ?: false
+
+    val bothFixed = hasFixedWidth && hasFixedHeight
+    val aspectRatioActive = layout.aspectRatio != null && layout.aspectRatio > 0f && !bothFixed
+
+    if (!aspectRatioActive) {
+        // No active aspectRatio: apply width then height independently (legacy behavior).
+        return SizingPlan(
+            aspectRatioActive = false,
+            ratio = null,
+            heightDriven = false,
+            applyWidth = true,
+            applyHeight = true,
+        )
+    }
+
+    // The rare height-only + aspectRatio case drives width from the ratio.
+    val heightDriven = layout.width == null && layout.height != null
+    return SizingPlan(
+        aspectRatioActive = true,
+        ratio = layout.aspectRatio,
+        heightDriven = heightDriven,
+        // Width-driven: apply width, derive height (skip height modifier).
+        // Height-driven: apply height, derive width (skip width modifier).
+        applyWidth = !heightDriven,
+        applyHeight = heightDriven,
+    )
+}
+
+/**
  * Apply width and height from layout.
- * Aspect ratio is applied when one or both dimensions are flexible.
+ *
+ * When `aspectRatio` is active (present, > 0, and width/height are NOT both fixed
+ * dp/px), the resolved dimension drives the ratio:
+ * - **width-driven** (default): apply the width modifier FIRST, then
+ *   `.aspectRatio(ratio, matchHeightConstraintsFirst = false)` so height is
+ *   derived as `resolvedWidth / aspectRatio`. Any explicit `height` percent is
+ *   **ignored** (the height modifier is skipped). This matches the SDK root
+ *   contract (`NativeDisplayRenderer.resolveRootHeightPx`).
+ * - **height-driven** (`width == null && height != null`): apply the height
+ *   modifier FIRST, then `.aspectRatio(ratio, matchHeightConstraintsFirst = true)`
+ *   so width is derived; the width modifier is skipped.
+ *
+ * Compose order matters: the chain must end up as `…fillMaxWidth(f).aspectRatio(r)`
+ * (width-driven) for the ratio to derive height from the resolved width — NOT
+ * `aspectRatio(r).fillMaxWidth(f)`.
+ *
+ * When aspectRatio is NOT active, width and height are applied independently (and
+ * when both are fixed dp/px, aspectRatio is skipped and both dims are honored).
  *
  * [density] is the screen density (pixels per dp) used to convert PX values correctly.
  */
@@ -101,52 +192,52 @@ internal fun Modifier.applySizing(layout: Layout?, density: Float): Modifier {
 
     fun Float.pxToDp() = if (density > 0f) (this / density).dp else this.dp
 
-    // Determine if dimensions are fixed (DP/SP/PX, not special)
-    val hasFixedWidth = layout.width?.let {
-        it.special == null && it.unit in listOf(DimensionUnit.DP, DimensionUnit.PX)
-    } ?: false
+    fun Modifier.applyWidthModifier(): Modifier =
+        layout.width?.let { w ->
+            when (w.special) {
+                SpecialDimension.MATCH_PARENT -> fillMaxWidth()
+                SpecialDimension.WRAP_CONTENT -> wrapContentWidth()
+                else -> when (w.unit) {
+                    DimensionUnit.DP -> width(w.value.dp)
+                    DimensionUnit.PERCENT -> fillMaxWidth(w.value / 100f)
+                    DimensionUnit.PX -> width(w.value.pxToDp())
+                    else -> width(w.value.dp)
+                }
+            }
+        } ?: this
 
-    val hasFixedHeight = layout.height?.let {
-        it.special == null && it.unit in listOf(DimensionUnit.DP, DimensionUnit.PX)
-    } ?: false
+    fun Modifier.applyHeightModifier(): Modifier =
+        layout.height?.let { h ->
+            when (h.special) {
+                SpecialDimension.MATCH_PARENT -> fillMaxHeight()
+                SpecialDimension.WRAP_CONTENT -> wrapContentHeight()
+                else -> when (h.unit) {
+                    DimensionUnit.DP -> height(h.value.dp)
+                    DimensionUnit.PERCENT -> fillMaxHeight(h.value / 100f)
+                    DimensionUnit.PX -> height(h.value.pxToDp())
+                    else -> height(h.value.dp)
+                }
+            }
+        } ?: this
 
-    // Apply aspect ratio BEFORE sizing if appropriate
-    // Skip if both dimensions are fixed (explicit sizes take precedence)
-    // Skip if aspect ratio is invalid (≤ 0)
-    val doesNotHaveFixedWidth = !(hasFixedWidth && hasFixedHeight)
-    if (layout.aspectRatio != null && layout.aspectRatio > 0 && doesNotHaveFixedWidth) {
+    val plan = resolveSizingPlan(layout)
+
+    if (plan.aspectRatioActive) {
+        // Apply the resolved dimension FIRST so the ratio derives the other one
+        // from it. Width-driven: width → aspectRatio. Height-driven: height → aspectRatio.
+        if (plan.heightDriven) {
+            modifier = modifier.applyHeightModifier()
+        } else {
+            modifier = modifier.applyWidthModifier()
+        }
         modifier = modifier.aspectRatio(
-            layout.aspectRatio,
-            matchHeightConstraintsFirst = hasFixedHeight
+            plan.ratio!!,
+            matchHeightConstraintsFirst = plan.heightDriven,
         )
-    }
-
-    // Apply width
-    layout.width?.let { width ->
-        modifier = when (width.special) {
-            SpecialDimension.MATCH_PARENT -> modifier.fillMaxWidth()
-            SpecialDimension.WRAP_CONTENT -> modifier.wrapContentWidth()
-            else -> when (width.unit) {
-                DimensionUnit.DP -> modifier.width(width.value.dp)
-                DimensionUnit.PERCENT -> modifier.fillMaxWidth(width.value / 100f)
-                DimensionUnit.PX -> modifier.width(width.value.pxToDp())
-                else -> modifier.width(width.value.dp)
-            }
-        }
-    }
-
-    // Apply height
-    layout.height?.let { height ->
-        modifier = when (height.special) {
-            SpecialDimension.MATCH_PARENT -> modifier.fillMaxHeight()
-            SpecialDimension.WRAP_CONTENT -> modifier.wrapContentHeight()
-            else -> when (height.unit) {
-                DimensionUnit.DP -> modifier.height(height.value.dp)
-                DimensionUnit.PERCENT -> modifier.fillMaxHeight(height.value / 100f)
-                DimensionUnit.PX -> modifier.height(height.value.pxToDp())
-                else -> modifier.height(height.value.dp)
-            }
-        }
+        // The derived dimension's modifier is intentionally skipped.
+    } else {
+        modifier = modifier.applyWidthModifier()
+        modifier = modifier.applyHeightModifier()
     }
 
     return modifier
