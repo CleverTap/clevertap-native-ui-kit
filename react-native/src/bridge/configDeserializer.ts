@@ -3,8 +3,87 @@ import { NativeDisplayNode } from '../models/NativeDisplayNode';
 import { parseDimension } from '../models/Layout';
 import { parseTextDimension } from '../models/Style';
 import type { Action } from '../models/Action';
+import type { Animation } from '../models/Animation';
+import type { AnimationType, EasingType } from '../models/enums';
+import { NDLogger } from '../internal/NDLogger';
 
 type Raw = Record<string, unknown>;
+
+// Valid animation-config enum values. These mirror the AnimationType / EasingType
+// unions in models/enums.ts and the lenient custom serializers the other
+// platforms use (Android AnimationTypeSerializer / EasingSerializer, iOS/Flutter
+// equivalents): the backend may send an unknown/invalid animation value (e.g.
+// "instant") and the renderer must degrade gracefully with a warning rather than
+// throw or mis-handle it. Scope is STRICTLY the animation enums — structural
+// enums (container/element/dimension types) are left strict on purpose.
+const VALID_ANIMATION_TYPES = new Set<string>([
+  'none',
+  'fade_in',
+  'slide_in_left',
+  'slide_in_right',
+  'slide_in_top',
+  'slide_in_bottom',
+  'scale_in',
+  'fade_scale_in',
+  'fade_slide_in',
+]);
+
+const VALID_EASINGS = new Set<string>([
+  'linear',
+  'ease_in',
+  'ease_out',
+  'ease_in_out',
+  'ease_in_back',
+  'ease_out_back',
+]);
+
+/**
+ * Parse an `animation` object leniently, matching the other platforms' custom
+ * serializers:
+ *   - unknown/invalid `type`         → 'none' (no animation) + warn
+ *   - unknown/invalid `easing` value → 'linear' + warn
+ *   - absent `type`                  → 'none' (default, no warn)
+ *   - absent `easing`                → left undefined so the renderer applies its
+ *                                      'ease_out' default (unchanged, no warn)
+ * Never throws on an unrecognized value.
+ */
+function parseAnimation(raw: Raw): Animation {
+  const rawType = raw['type'];
+  let type: AnimationType;
+  if (typeof rawType === 'string' && VALID_ANIMATION_TYPES.has(rawType)) {
+    type = rawType as AnimationType;
+  } else {
+    if (rawType !== undefined && rawType !== null) {
+      NDLogger.w(
+        'ConfigDeserializer',
+        `Unknown animation type '${String(rawType)}'; falling back to 'none' (no animation)`,
+      );
+    }
+    type = 'none';
+  }
+
+  const rawEasing = raw['easing'];
+  let easing: EasingType | undefined;
+  if (rawEasing === undefined || rawEasing === null) {
+    // Absent key: keep undefined so the renderer's default ('ease_out') applies.
+    easing = undefined;
+  } else if (typeof rawEasing === 'string' && VALID_EASINGS.has(rawEasing)) {
+    easing = rawEasing as EasingType;
+  } else {
+    NDLogger.w(
+      'ConfigDeserializer',
+      `Unknown easing '${String(rawEasing)}'; falling back to 'linear'`,
+    );
+    easing = 'linear';
+  }
+
+  return {
+    type,
+    duration: raw['duration'] != null ? Number(raw['duration']) : undefined,
+    delay: raw['delay'] != null ? Number(raw['delay']) : undefined,
+    easing,
+  };
+}
 
 /**
  * Turn every value in a record into a string. The backend sometimes sends
@@ -152,7 +231,7 @@ function parseNode(raw: Raw): NativeDisplayNode {
       styleClass: raw['styleClass'] as string | undefined,
       visible: raw['visible'] as string | undefined,
       actions: parseActions(raw['actions']),
-      animation: raw['animation'] ? raw['animation'] as import('../models/Animation').Animation : undefined,
+      animation: raw['animation'] ? parseAnimation(raw['animation'] as Raw) : undefined,
       galleryConfig: raw['galleryConfig'] ? raw['galleryConfig'] as import('../models/GalleryConfig').GalleryConfig : undefined,
       dividerConfig: raw['dividerConfig'] ? raw['dividerConfig'] as import('../models/NativeDisplayNode').DividerConfig : undefined,
     };
@@ -171,7 +250,7 @@ function parseNode(raw: Raw): NativeDisplayNode {
     // Parse element actions the same way as containers so metadata gets
     // coerced and typed. (Casting the raw map used to skip that.)
     actions: parseActions(raw['actions']),
-    animation: raw['animation'] ? raw['animation'] as import('../models/Animation').Animation : undefined,
+    animation: raw['animation'] ? parseAnimation(raw['animation'] as Raw) : undefined,
     dividerConfig: raw['dividerConfig'] ? raw['dividerConfig'] as import('../models/NativeDisplayNode').DividerConfig : undefined,
     imageConfig: raw['imageConfig'] ? raw['imageConfig'] as import('../models/NativeDisplayNode').ImageConfig : undefined,
     htmlConfig: raw['htmlConfig'] ? raw['htmlConfig'] as import('../models/NativeDisplayNode').HtmlConfig : undefined,
