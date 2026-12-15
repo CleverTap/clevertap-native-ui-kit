@@ -218,6 +218,8 @@
 		A9E240D7AB6C4AC49AB33B78 /* UITabHostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD2A02B97CEB476F914EB18F /* UITabHostView.swift */; };
 		B001 /* NativeDisplaySampleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F001 /* NativeDisplaySampleApp.swift */; };
 		B002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F002 /* ContentView.swift */; };
+		FCP002 /* FreeFlowCarouselParityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCP001 /* FreeFlowCarouselParityView.swift */; };
+		FCP004 /* carousel_parity.json in Resources */ = {isa = PBXBuildFile; fileRef = FCP003 /* carousel_parity.json */; };
 		B003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F003 /* Assets.xcassets */; };
 		B005 /* home_screen.json in Resources */ = {isa = PBXBuildFile; fileRef = F004 /* home_screen.json */; };
 		C2747DBE595B4454B00DECD6 /* test-167-gallery-box-grid2col-navbtns-only.json in Resources */ = {isa = PBXBuildFile; fileRef = 25971AABCF9F4A2F8DEFAC80 /* test-167-gallery-box-grid2col-navbtns-only.json */; };
@@ -455,6 +457,8 @@
 		EDE728627F324FF4A7B1FE6B /* test-164-gallery-box-freeflow-5items.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "test-164-gallery-box-freeflow-5items.json"; sourceTree = "<group>"; };
 		F001 /* NativeDisplaySampleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDisplaySampleApp.swift; sourceTree = "<group>"; };
 		F002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		FCP001 /* FreeFlowCarouselParityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreeFlowCarouselParityView.swift; sourceTree = "<group>"; };
+		FCP003 /* carousel_parity.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = carousel_parity.json; sourceTree = "<group>"; };
 		F003 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F004 /* home_screen.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = home_screen.json; sourceTree = "<group>"; };
 		P001 /* NativeDisplaySample.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NativeDisplaySample.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -721,6 +725,7 @@
 				41F1AD5E2F2B7D330018C5EA /* TestConfigBrowserView.swift */,
 				F001 /* NativeDisplaySampleApp.swift */,
 				F002 /* ContentView.swift */,
+				FCP001 /* FreeFlowCarouselParityView.swift */,
 				F003 /* Assets.xcassets */,
 				GRP_RES /* Resources */,
 			);
@@ -745,6 +750,7 @@
 				41969A732F0E6A4B0050EB83 /* animation_container_fade.json */,
 				41969A742F0E6A4B0050EB83 /* animation_staggered_children.json */,
 				41969A612EFE48010050EB83 /* arrangement_demo.json */,
+				FCP003 /* carousel_parity.json */,
 				F004 /* home_screen.json */,
 			);
 			path = Resources;
@@ -876,6 +882,7 @@
 				41969A772F0E6A4B0050EB83 /* animation_staggered_children.json in Resources */,
 				41969A622EFE48010050EB83 /* arrangement_demo.json in Resources */,
 				B005 /* home_screen.json in Resources */,
+				FCP004 /* carousel_parity.json in Resources */,
 				414DA8B12F59B35E00714978 /* test-092-offset-percent-stack-layers.json in Resources */,
 				414DA8B22F59B35E00714978 /* test-140-button-primary-secondary.json in Resources */,
 				414DA8B32F59B35E00714978 /* test-003-box-simple.json in Resources */,
@@ -1092,6 +1099,7 @@
 				036107E9AD234ED9BB5EEAAC /* UIKitTestViewController.swift in Sources */,
 				036107EA1A4B4ED9BB5EEAAC /* UIKitSlotDemoViewController.swift in Sources */,
 				B002 /* ContentView.swift in Sources */,
+				FCP002 /* FreeFlowCarouselParityView.swift in Sources */,
 				41F1AD5F2F2B7D330018C5EA /* TestConfigBrowserView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
