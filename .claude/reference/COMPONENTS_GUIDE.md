@@ -65,10 +65,15 @@
 
 **Purpose**: Scrollable carousel with multiple layout modes
 
+> **Canonical behaviour → [`GALLERY_CAROUSEL_GUIDE.md`](./GALLERY_CAROUSEL_GUIDE.md).**
+> That file is the source of truth for gallery modes, `galleryConfig`, per-slide width/height
+> resolution, the CleverTap dashboard carousel contract, and the cross-platform fixes in flight.
+> The snippet below is a quick orientation only.
+
 **Modes**:
-- **SNAPPING**: Full-size items with snap behavior
-- **FREE_FLOW**: Items define their own size
-- **FREE_FLOW_GRID**: Fixed items per view
+- **SNAPPING**: each slide pinned to full page width (child `width` ignored); one slide per snap. Peek via `peek.before/after`
+- **FREE_FLOW**: each slide keeps **its own `width`** (percent = % of carousel width → neighbours peek). Target mode for the dashboard carousel
+- **FREE_FLOW_GRID**: all slides equal width = `(carouselWidth − spacing) / itemsPerView`
 
 **Example**:
 ```json
