@@ -149,7 +149,7 @@ void _logDuplicateSlideIds(String galleryId) {
 /// Returns `null` when the slide should size itself from its own layout
 /// (`dp`/`sp`/`px`/`wrap_content`/undeclared) — in that case the child's own
 /// [NativeDisplayRenderer] sizing applies.
-double? _slideMainExtent(Dimension? dim, double carouselMain) {
+double? _slideMainExtent(Dimension? dim, double carouselMain, [double spacing = 0]) {
   if (dim == null) return null;
   switch (dim.special) {
     case SpecialDimension.matchParent:
@@ -160,7 +160,11 @@ double? _slideMainExtent(Dimension? dim, double carouselMain) {
       break;
   }
   if (dim.unit == DimensionUnit.percent) {
-    return carouselMain * (dim.value / 100.0);
+    // Resolve against the content box LESS one inter-item gap so e.g. two 50%
+    // slides plus the gap between them fit exactly instead of overflowing by
+    // `spacing` (the list adds the gap back). free_flow only; grid forces its own.
+    final ref = (carouselMain - spacing).clamp(0.0, double.infinity);
+    return ref * (dim.value / 100.0);
   }
   return null; // dp/sp/px are definite — leave to the child's own sizing.
 }
@@ -814,7 +818,7 @@ class _FlowGalleryState extends State<_FlowGallery> {
               : (mainBounded
                   ? _slideMainExtent(
                       isVertical ? child.layout?.height : child.layout?.width,
-                      carouselMain)
+                      carouselMain, config.spacing)
                   : null);
           final fillCross =
               crossBounded && _shouldFillCross(child, horizontal: !isVertical);
