@@ -381,7 +381,14 @@ struct FlowGalleryView: View {
                     }
                     .onPreferenceChange(FlowSlideOffsetKey.self) { offsets in
                         slideOffsets = offsets
-                        updateCurrentPage(leadingInset: leadingInset)
+                        // At the physical end the last slide can never become the leading
+                        // slide, so nearestLeadingIndex saturates below the last index —
+                        // the final dot never activates and the autoscroll wrap never
+                        // reaches 0. Detect "scrolled AND last slide fully visible" and
+                        // clamp the current page to the last index.
+                        let scrolled = (offsets[0] ?? leadingInset) < leadingInset - 1
+                        let lastVisible = offsets[pageCount - 1].map { $0 + itemMain <= mainExtent + 1 } ?? false
+                        updateCurrentPage(leadingInset: leadingInset, atEnd: scrolled && lastVisible)
                         scheduleSnapIfNeeded(proxy: proxy, leadingInset: leadingInset)
                     }
                 }
@@ -500,8 +507,11 @@ struct FlowGalleryView: View {
         return slideOffsets.min { abs($0.value - leadingInset) < abs($1.value - leadingInset) }?.key ?? currentPage
     }
 
-    private func updateCurrentPage(leadingInset: CGFloat) {
-        let nearest = nearestLeadingIndex(leadingInset: leadingInset)
+    private func updateCurrentPage(leadingInset: CGFloat, atEnd: Bool = false) {
+        // When scrolled to the physical end, the last slide is the "current" one even
+        // though it can't be the leading slide in a peek carousel — this makes the
+        // final indicator selectable and lets the autoscroll wrap reach slide 0.
+        let nearest = atEnd ? (pageCount - 1) : nearestLeadingIndex(leadingInset: leadingInset)
         if nearest != currentPage {
             currentPage = nearest
         }

@@ -381,8 +381,19 @@ internal fun RenderFreeFlowGallery(
     // center lands on the 2nd slide (index 1) at rest. The "current" slide for
     // dots / arrows must instead be the LEADING (first-visible) slide — index 0
     // at rest — matching snap targeting. Snapping keeps viewport-center.
-    val currentPage by remember(lazyListState) {
-        derivedStateOf { lazyListState.nearestLeadingEdgeIndex() }
+    val currentPage by remember(lazyListState, container.children.size) {
+        derivedStateOf {
+            // At the physical end of a peek carousel the last slide can never become
+            // the leading slide, so nearestLeadingEdgeIndex() saturates below the last
+            // index — leaving the final dot unselectable. Clamp to the last index when
+            // scrolled to the end so the last indicator activates.
+            val count = container.children.size
+            if (count > 0 && !lazyListState.canScrollForward && lazyListState.canScrollBackward) {
+                count - 1
+            } else {
+                lazyListState.nearestLeadingEdgeIndex()
+            }
+        }
     }
 
     BoxWithConstraints(modifier = modifier) {
@@ -465,7 +476,6 @@ internal fun RenderFreeFlowGallery(
             lazyListState = lazyListState,
             config = config,
             pageCount = pageCount,
-            currentPage = currentPage,
             snapToViewport = snapToViewport,
         )
 
@@ -508,8 +518,19 @@ internal fun RenderFreeFlowGridGallery(
     // W7 parity: drive the dots / arrows from the LEADING (first-visible) slide
     // rather than the viewport center, so index 0 is active at initial rest in
     // a peek grid. See RenderFreeFlowGallery for the rationale.
-    val currentPage by remember(lazyListState) {
-        derivedStateOf { lazyListState.nearestLeadingEdgeIndex() }
+    val currentPage by remember(lazyListState, container.children.size) {
+        derivedStateOf {
+            // At the physical end of a peek carousel the last slide can never become
+            // the leading slide, so nearestLeadingEdgeIndex() saturates below the last
+            // index — leaving the final dot unselectable. Clamp to the last index when
+            // scrolled to the end so the last indicator activates.
+            val count = container.children.size
+            if (count > 0 && !lazyListState.canScrollForward && lazyListState.canScrollBackward) {
+                count - 1
+            } else {
+                lazyListState.nearestLeadingEdgeIndex()
+            }
+        }
     }
 
     BoxWithConstraints(modifier = modifier) {
@@ -613,7 +634,6 @@ internal fun RenderFreeFlowGridGallery(
             lazyListState = lazyListState,
             config = config,
             pageCount = pageCount,
-            currentPage = currentPage,
             snapToViewport = snapToViewport,
         )
 
@@ -636,7 +656,6 @@ private fun FlowGalleryBehaviors(
     lazyListState: LazyListState,
     config: GalleryConfig,
     pageCount: Int,
-    currentPage: Int,
     snapToViewport: Boolean,
 ) {
     // Snap-to-viewport (leading-edge / start, per D2). Implemented with the same
@@ -658,17 +677,23 @@ private fun FlowGalleryBehaviors(
         }
     }
 
-    // Auto-scroll (loops when infiniteScroll, otherwise stops at the last page).
+    // Auto-scroll: advance one slide per interval; at the physical end loop back to
+    // the first slide when infiniteScroll, otherwise stop. Driven by a self-
+    // rescheduling loop keyed on canScrollForward (NOT currentPage): in a peek
+    // carousel the leading index saturates below the last slide, so a modulo wrap
+    // on currentPage could never reach 0 and the loop stalled at the end.
     if (config.autoScrollInterval > 0 && pageCount > 1) {
-        LaunchedEffect(currentPage) {
-            delay(config.autoScrollInterval)
-            val nextPage = if (config.infiniteScroll) {
-                (currentPage + 1) % pageCount
-            } else {
-                (currentPage + 1).coerceAtMost(pageCount - 1)
-            }
-            if (nextPage != currentPage) {
-                lazyListState.animateScrollToItem(nextPage)
+        LaunchedEffect(lazyListState, config.autoScrollInterval, config.infiniteScroll) {
+            while (true) {
+                delay(config.autoScrollInterval)
+                if (lazyListState.isScrollInProgress) continue
+                when {
+                    lazyListState.canScrollForward ->
+                        lazyListState.animateScrollToItem(lazyListState.firstVisibleItemIndex + 1)
+                    config.infiniteScroll ->
+                        lazyListState.animateScrollToItem(0)
+                    else -> break
+                }
             }
         }
     }
