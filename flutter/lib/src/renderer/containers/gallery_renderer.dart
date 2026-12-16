@@ -686,7 +686,23 @@ class _FlowGalleryState extends State<_FlowGallery> {
 
   void _onScroll() {
     if (_slideStarts.isEmpty) return;
-    _currentPage.value = _nearestIndex();
+    _currentPage.value = _currentIndex();
+  }
+
+  /// Current slide for dots / arrows. At the physical end the last slide can't
+  /// become the leading slide in a peek carousel, so [_nearestIndex] saturates
+  /// below the last index — leaving the final dot unselectable. Clamp to the last
+  /// slide when scrolled to the end so the final dot activates (and autoscroll can
+  /// wrap to the first slide).
+  int _currentIndex() {
+    if (_atEnd()) return _count == 0 ? 0 : _count - 1;
+    return _nearestIndex();
+  }
+
+  bool _atEnd() {
+    if (!_controller.hasClients) return false;
+    final max = _controller.position.maxScrollExtent;
+    return max > 0 && _controller.offset >= max - 1.0;
   }
 
   int _nearestIndex() {
@@ -722,11 +738,14 @@ class _FlowGalleryState extends State<_FlowGallery> {
     if (interval <= 0 || _count <= 1) return;
     _autoScrollTimer = Timer.periodic(Duration(milliseconds: interval), (_) {
       if (!mounted || !_controller.hasClients) return;
-      final current = _nearestIndex();
-      final next = _config.infiniteScroll
-          ? (current + 1) % _count
-          : (current + 1 < _count ? current + 1 : current);
-      if (next != current) _animateToIndex(next);
+      // Advance one slide; at the physical end loop to the first slide when
+      // infiniteScroll, otherwise stop. Keyed on _atEnd (not a modulo on the
+      // capped leading index) so the loop reliably wraps in a peek carousel.
+      if (_atEnd()) {
+        if (_config.infiniteScroll) _animateToIndex(0);
+        return;
+      }
+      _animateToIndex(_nearestIndex() + 1);
     });
   }
 
