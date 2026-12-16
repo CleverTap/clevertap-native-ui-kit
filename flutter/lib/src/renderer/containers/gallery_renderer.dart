@@ -653,7 +653,11 @@ class _FlowGalleryState extends State<_FlowGallery> {
   /// Snap-to-viewport is opt-in: enabled iff `snapBehavior ∈ {start, end}`.
   /// `none` and the model default `center` mean continuous (no snap), so
   /// existing free_flow configs don't regress. Alignment is always leading-edge.
+  // Indicators imply paged scroll: a fling snaps to items so each dot maps to a
+  // slide. Indicator-less free_flow uses natural fling (unless start/end is set).
+  // BE sends snapBehavior only with indicators, `none` otherwise.
   bool get _snapEnabled =>
+      _config.showIndicators ||
       _config.snapBehavior == SnapBehavior.start ||
       _config.snapBehavior == SnapBehavior.end;
 
