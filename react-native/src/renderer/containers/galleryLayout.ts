@@ -57,9 +57,13 @@ export function resolveCarouselContent(
 export function isFlowSnapEnabled(
   mode: GalleryMode,
   snapBehavior: SnapBehavior | undefined,
+  showIndicators = false,
 ): boolean {
   if (mode !== 'free_flow' && mode !== 'free_flow_grid') return false;
-  return snapBehavior === 'start' || snapBehavior === 'end';
+  // Indicators imply paged scroll: a fling snaps to items so each dot maps to a
+  // slide. Indicator-less free_flow uses natural fling (unless start/end is set).
+  // BE sends snapBehavior only with indicators, 'none' otherwise.
+  return showIndicators || snapBehavior === 'start' || snapBehavior === 'end';
 }
 
 /**

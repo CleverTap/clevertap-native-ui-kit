@@ -385,7 +385,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   // center (incl. the model default) mean continuous / no snap. Flow snap always
   // aligns leading-edge (start) regardless of which non-continuous value is set
   // (guide §4.1, D2).
-  const flowSnap = isFlowSnapEnabled(mode, snapBehaviorRaw);
+  const flowSnap = isFlowSnapEnabled(mode, snapBehaviorRaw, showIndicators);
 
   // Per-slide main-axis extents, only needed for free_flow leading-edge snap
   // (slides have individual % widths, so there is no single interval).
