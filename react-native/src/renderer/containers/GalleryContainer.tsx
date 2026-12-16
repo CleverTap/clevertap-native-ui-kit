@@ -194,6 +194,10 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   const [activeIndex, setActiveIndex] = useState(initialPage);
   const activeIndexRef = useRef(initialPage);
   const flatListRef = useRef<FlatList>(null);
+  // Stable child count for the viewability callback, which must keep a constant
+  // identity (FlatList rejects a changing onViewableItemsChanged). Updated each render.
+  const countRef = useRef(node.children.length);
+  countRef.current = node.children.length;
 
   // Container dimensions
   const containerWidth =
@@ -319,11 +323,21 @@ export const GalleryContainer = React.memo(function GalleryContainer({
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
-      if (viewableItems.length > 0 && viewableItems[0]!.index != null) {
-        const idx = viewableItems[0]!.index;
-        activeIndexRef.current = idx;
-        setActiveIndex(idx);
-      }
+      const indices = viewableItems
+        .map((v) => v.index)
+        .filter((i): i is number => i != null);
+      if (indices.length === 0) return;
+      const leading = indices[0]!;
+      const lastVisible = indices[indices.length - 1]!;
+      // At the physical end the last slide can never become the leading item in a
+      // peek carousel, so the leading index saturates below the last — leaving the
+      // final dot unselectable and preventing autoscroll from wrapping. When the
+      // last slide is visible after scrolling, pin the active index to it so the
+      // final dot activates and the autoscroll `next >= count` wrap reaches slide 0.
+      const count = countRef.current;
+      const idx = lastVisible === count - 1 && leading > 0 ? count - 1 : leading;
+      activeIndexRef.current = idx;
+      setActiveIndex(idx);
     },
     [],
   );
