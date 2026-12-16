@@ -772,7 +772,11 @@ private fun BoxScope.FlowGalleryChrome(
  * leading-edge (start) alignment regardless.
  */
 internal fun GalleryConfig.isFlowSnapEnabled(): Boolean =
-    snapBehavior == SnapBehavior.START || snapBehavior == SnapBehavior.END
+    // Indicators imply paged scroll: a fling snaps to items so each dot maps to a
+    // slide. Without indicators the carousel uses natural platform fling (unless an
+    // explicit start/end snapBehavior is set). BE contract: snapBehavior is sent
+    // only with indicators; `none` is sent for indicator-less free_flow.
+    showIndicators || snapBehavior == SnapBehavior.START || snapBehavior == SnapBehavior.END
 
 /**
  * Resolve a slide's main-axis size for the flow modes against the *resolved*

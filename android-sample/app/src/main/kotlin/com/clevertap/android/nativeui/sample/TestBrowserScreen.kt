@@ -50,6 +50,20 @@ fun TestBrowserScreen() {
     // Browser tab opens the same fixture at the same index on both platforms.
     val testFiles = remember {
         listOf(
+            // Carousel / Gallery QA configs (self-documenting slide labels; mixed
+            // images + varied slide widths/ARs; one edge-to-edge image hero). Cross-
+            // reference the Tests spreadsheet by config name.
+            "carousel-01-rounded-polished.json",
+            "carousel-02-squared-corners.json",
+            "carousel-03-mixed-sizes.json",
+            "carousel-04-snap-start.json",
+            "carousel-05-snap-end.json",
+            "carousel-06-chrome-arrows-loop.json",
+            "carousel-07-vertical.json",
+            "carousel-08-hero-edge-to-edge.json",
+            "carousel-09-image-background.json",
+            "carousel-10-edge-duplicate-ids.json",
+            "carousel-11-edge-empty.json",
             // Production CleverTap response fixtures - real native_display_config
             // payloads captured from server logs, transcribed verbatim into JSON.
             "prod-001-box-1x1-2buttons.json",
