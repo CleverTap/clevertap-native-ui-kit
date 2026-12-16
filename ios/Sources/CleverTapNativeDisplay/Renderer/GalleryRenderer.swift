@@ -646,7 +646,10 @@ extension GalleryConfig {
     /// Flow snap always uses leading-edge (start) alignment regardless of which
     /// non-continuous value is set. The model default is NOT changed.
     var isFlowSnapEnabled: Bool {
-        snapBehavior == .start || snapBehavior == .end
+        // Indicators imply paged scroll: a fling snaps to items so each dot maps to a
+        // slide. Indicator-less free_flow uses natural fling (unless start/end is set).
+        // BE sends snapBehavior only with indicators, `none` otherwise.
+        showIndicators || snapBehavior == .start || snapBehavior == .end
     }
 }
 
