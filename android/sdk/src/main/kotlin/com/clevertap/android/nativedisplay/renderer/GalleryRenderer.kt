@@ -381,8 +381,19 @@ internal fun RenderFreeFlowGallery(
     // center lands on the 2nd slide (index 1) at rest. The "current" slide for
     // dots / arrows must instead be the LEADING (first-visible) slide — index 0
     // at rest — matching snap targeting. Snapping keeps viewport-center.
-    val currentPage by remember(lazyListState) {
-        derivedStateOf { lazyListState.nearestLeadingEdgeIndex() }
+    val currentPage by remember(lazyListState, container.children.size) {
+        derivedStateOf {
+            // At the physical end of a peek carousel the last slide can never become
+            // the leading slide, so nearestLeadingEdgeIndex() saturates below the last
+            // index — leaving the final dot unselectable. Clamp to the last index when
+            // scrolled to the end so the last indicator activates.
+            val count = container.children.size
+            if (count > 0 && !lazyListState.canScrollForward && lazyListState.canScrollBackward) {
+                count - 1
+            } else {
+                lazyListState.nearestLeadingEdgeIndex()
+            }
+        }
     }
 
     BoxWithConstraints(modifier = modifier) {
@@ -403,7 +414,7 @@ internal fun RenderFreeFlowGallery(
             ) {
                 itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                     val slideWidth = if (widthBounded) {
-                        slideMainAxisDp(child.layout?.width, carouselWidth)
+                        slideMainAxisDp(child.layout?.width, carouselWidth, config.spacing.dp)
                     } else null
                     val fillCross = heightBounded && child.shouldFillCrossAxis(horizontal = true)
                     val slideChild = child.withSlideLayout(
@@ -435,7 +446,7 @@ internal fun RenderFreeFlowGallery(
             ) {
                 itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                     val slideHeight = if (heightBounded) {
-                        slideMainAxisDp(child.layout?.height, carouselHeight)
+                        slideMainAxisDp(child.layout?.height, carouselHeight, config.spacing.dp)
                     } else null
                     val fillCross = widthBounded && child.shouldFillCrossAxis(horizontal = false)
                     val slideChild = child.withSlideLayout(
@@ -465,7 +476,6 @@ internal fun RenderFreeFlowGallery(
             lazyListState = lazyListState,
             config = config,
             pageCount = pageCount,
-            currentPage = currentPage,
             snapToViewport = snapToViewport,
         )
 
@@ -508,8 +518,19 @@ internal fun RenderFreeFlowGridGallery(
     // W7 parity: drive the dots / arrows from the LEADING (first-visible) slide
     // rather than the viewport center, so index 0 is active at initial rest in
     // a peek grid. See RenderFreeFlowGallery for the rationale.
-    val currentPage by remember(lazyListState) {
-        derivedStateOf { lazyListState.nearestLeadingEdgeIndex() }
+    val currentPage by remember(lazyListState, container.children.size) {
+        derivedStateOf {
+            // At the physical end of a peek carousel the last slide can never become
+            // the leading slide, so nearestLeadingEdgeIndex() saturates below the last
+            // index — leaving the final dot unselectable. Clamp to the last index when
+            // scrolled to the end so the last indicator activates.
+            val count = container.children.size
+            if (count > 0 && !lazyListState.canScrollForward && lazyListState.canScrollBackward) {
+                count - 1
+            } else {
+                lazyListState.nearestLeadingEdgeIndex()
+            }
+        }
     }
 
     BoxWithConstraints(modifier = modifier) {
@@ -613,7 +634,6 @@ internal fun RenderFreeFlowGridGallery(
             lazyListState = lazyListState,
             config = config,
             pageCount = pageCount,
-            currentPage = currentPage,
             snapToViewport = snapToViewport,
         )
 
@@ -636,7 +656,6 @@ private fun FlowGalleryBehaviors(
     lazyListState: LazyListState,
     config: GalleryConfig,
     pageCount: Int,
-    currentPage: Int,
     snapToViewport: Boolean,
 ) {
     // Snap-to-viewport (leading-edge / start, per D2). Implemented with the same
@@ -658,17 +677,23 @@ private fun FlowGalleryBehaviors(
         }
     }
 
-    // Auto-scroll (loops when infiniteScroll, otherwise stops at the last page).
+    // Auto-scroll: advance one slide per interval; at the physical end loop back to
+    // the first slide when infiniteScroll, otherwise stop. Driven by a self-
+    // rescheduling loop keyed on canScrollForward (NOT currentPage): in a peek
+    // carousel the leading index saturates below the last slide, so a modulo wrap
+    // on currentPage could never reach 0 and the loop stalled at the end.
     if (config.autoScrollInterval > 0 && pageCount > 1) {
-        LaunchedEffect(currentPage) {
-            delay(config.autoScrollInterval)
-            val nextPage = if (config.infiniteScroll) {
-                (currentPage + 1) % pageCount
-            } else {
-                (currentPage + 1).coerceAtMost(pageCount - 1)
-            }
-            if (nextPage != currentPage) {
-                lazyListState.animateScrollToItem(nextPage)
+        LaunchedEffect(lazyListState, config.autoScrollInterval, config.infiniteScroll) {
+            while (true) {
+                delay(config.autoScrollInterval)
+                if (lazyListState.isScrollInProgress) continue
+                when {
+                    lazyListState.canScrollForward ->
+                        lazyListState.animateScrollToItem(lazyListState.firstVisibleItemIndex + 1)
+                    config.infiniteScroll ->
+                        lazyListState.animateScrollToItem(0)
+                    else -> break
+                }
             }
         }
     }
@@ -757,11 +782,17 @@ internal fun GalleryConfig.isFlowSnapEnabled(): Boolean =
  * Returns `null` when the slide should size itself via its own layout
  * (`dp`/`px`/`wrap_content`/undeclared), in which case `applySizing` handles it.
  */
-internal fun slideMainAxisDp(dim: Dimension?, carouselMainAxis: Dp): Dp? = when {
+internal fun slideMainAxisDp(dim: Dimension?, carouselMainAxis: Dp, spacing: Dp = 0.dp): Dp? = when {
     dim == null -> null
     dim.special == SpecialDimension.MATCH_PARENT -> carouselMainAxis
     dim.special == SpecialDimension.WRAP_CONTENT -> null
-    dim.unit == DimensionUnit.PERCENT -> carouselMainAxis * (dim.value / 100f)
+    // Percent resolves against the carousel content box LESS one inter-item gap, so
+    // e.g. two 50% slides plus the gap between them fit the carousel exactly instead
+    // of overflowing by `spacing`. (Container padding is already excluded upstream by
+    // applyPadding before BoxWithConstraints.) The spacing itself is added back by the
+    // LazyRow/LazyColumn `spacedBy(spacing)` arrangement.
+    dim.unit == DimensionUnit.PERCENT ->
+        (carouselMainAxis - spacing).coerceAtLeast(0.dp) * (dim.value / 100f)
     else -> null // dp/px are definite in a scrollable list — leave to applySizing
 }
 
