@@ -414,7 +414,7 @@ internal fun RenderFreeFlowGallery(
             ) {
                 itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                     val slideWidth = if (widthBounded) {
-                        slideMainAxisDp(child.layout?.width, carouselWidth)
+                        slideMainAxisDp(child.layout?.width, carouselWidth, config.spacing.dp)
                     } else null
                     val fillCross = heightBounded && child.shouldFillCrossAxis(horizontal = true)
                     val slideChild = child.withSlideLayout(
@@ -446,7 +446,7 @@ internal fun RenderFreeFlowGallery(
             ) {
                 itemsIndexed(container.children, key = { index, _ -> slideKeys[index] }) { _, child ->
                     val slideHeight = if (heightBounded) {
-                        slideMainAxisDp(child.layout?.height, carouselHeight)
+                        slideMainAxisDp(child.layout?.height, carouselHeight, config.spacing.dp)
                     } else null
                     val fillCross = widthBounded && child.shouldFillCrossAxis(horizontal = false)
                     val slideChild = child.withSlideLayout(
@@ -772,7 +772,11 @@ private fun BoxScope.FlowGalleryChrome(
  * leading-edge (start) alignment regardless.
  */
 internal fun GalleryConfig.isFlowSnapEnabled(): Boolean =
-    snapBehavior == SnapBehavior.START || snapBehavior == SnapBehavior.END
+    // Indicators imply paged scroll: a fling snaps to items so each dot maps to a
+    // slide. Without indicators the carousel uses natural platform fling (unless an
+    // explicit start/end snapBehavior is set). BE contract: snapBehavior is sent
+    // only with indicators; `none` is sent for indicator-less free_flow.
+    showIndicators || snapBehavior == SnapBehavior.START || snapBehavior == SnapBehavior.END
 
 /**
  * Resolve a slide's main-axis size for the flow modes against the *resolved*
@@ -782,11 +786,17 @@ internal fun GalleryConfig.isFlowSnapEnabled(): Boolean =
  * Returns `null` when the slide should size itself via its own layout
  * (`dp`/`px`/`wrap_content`/undeclared), in which case `applySizing` handles it.
  */
-internal fun slideMainAxisDp(dim: Dimension?, carouselMainAxis: Dp): Dp? = when {
+internal fun slideMainAxisDp(dim: Dimension?, carouselMainAxis: Dp, spacing: Dp = 0.dp): Dp? = when {
     dim == null -> null
     dim.special == SpecialDimension.MATCH_PARENT -> carouselMainAxis
     dim.special == SpecialDimension.WRAP_CONTENT -> null
-    dim.unit == DimensionUnit.PERCENT -> carouselMainAxis * (dim.value / 100f)
+    // Percent resolves against the carousel content box LESS one inter-item gap, so
+    // e.g. two 50% slides plus the gap between them fit the carousel exactly instead
+    // of overflowing by `spacing`. (Container padding is already excluded upstream by
+    // applyPadding before BoxWithConstraints.) The spacing itself is added back by the
+    // LazyRow/LazyColumn `spacedBy(spacing)` arrangement.
+    dim.unit == DimensionUnit.PERCENT ->
+        (carouselMainAxis - spacing).coerceAtLeast(0.dp) * (dim.value / 100f)
     else -> null // dp/px are definite in a scrollable list — leave to applySizing
 }
 
