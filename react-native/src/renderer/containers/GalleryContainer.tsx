@@ -213,6 +213,12 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   const padH = pad ? pad.paddingLeft + pad.paddingRight : 0;
   const padV = pad ? pad.paddingTop + pad.paddingBottom : 0;
   const carousel = resolveCarouselContent(layout, rootWidth, rootHeight, padH, padV);
+  // free_flow per-slide % resolves against the carousel content box LESS one
+  // inter-item gap, so e.g. two 50% slides + the gap between them fit exactly
+  // instead of overflowing by `spacing` (the FlatList adds the gap back via the
+  // ItemSeparator). Applied to the main axis only.
+  const flowRefWidth = Math.max(0, carousel.width - (isVertical ? 0 : spacing));
+  const flowRefHeight = Math.max(0, carousel.height - (isVertical ? spacing : 0));
 
   // effectiveItemsPerView = columns ?? itemsPerView (guide §3).
   const effItemsPerView = effectiveItemsPerView(galleryConfig);
@@ -386,10 +392,10 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   const slideMainExtents = useMemo(() => {
     if (!flowSnap || mode !== 'free_flow') return undefined;
     return node.children.map((c) => {
-      const box = resolveBoxDimensionsPx(c.layout ?? {}, carousel.width, carousel.height);
+      const box = resolveBoxDimensionsPx(c.layout ?? {}, flowRefWidth, flowRefHeight);
       return isVertical ? box.height : box.width;
     });
-  }, [flowSnap, mode, node.children, carousel.width, carousel.height, isVertical]);
+  }, [flowSnap, mode, node.children, flowRefWidth, flowRefHeight, isVertical]);
 
   const flowSnapOffsets = useMemo(
     () => (slideMainExtents ? computeFlowSnapOffsets(slideMainExtents, spacing) : undefined),
@@ -484,8 +490,8 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     mode === 'free_flow' ? (
       <ParentSizeProvider
         value={{
-          width: carousel.width,
-          height: carousel.height,
+          width: flowRefWidth,
+          height: flowRefHeight,
           heightBounded: carousel.heightBounded,
         }}
       >
