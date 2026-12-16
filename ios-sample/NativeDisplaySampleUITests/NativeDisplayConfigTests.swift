@@ -1,9 +1,9 @@
 import XCTest
 
-/// Screenshot capture for all 177 Native Display test configurations.
+/// Screenshot capture for all Native Display test configurations.
 ///
 /// A single test method navigates through every config sequentially using the
-/// in-app "next" arrow — one app launch, one navigation, 177 screenshots.
+/// in-app "next" arrow — one app launch, one navigation, one screenshot per config.
 ///
 /// Run:
 ///   xcodebuild test -scheme NativeDisplaySample \
@@ -68,7 +68,7 @@ final class NativeDisplayConfigTests: XCTestCase {
 
     // MARK: - Single Sequential Run
 
-    /// Captures screenshots for all 177 test configs in one pass.
+    /// Captures screenshots for all test configs in one pass.
     ///
     /// Uses the "nav-next" arrow button to advance through configs without relaunching
     /// the app. `native-display-view` is waited on before each screenshot so the
@@ -77,11 +77,21 @@ final class NativeDisplayConfigTests: XCTestCase {
         // Filenames in the same alphabetical order that TestConfigBrowserView produces.
         // "test-VERIFY-..." sorts last because 'V' (86) > any digit (48–57) in ASCII.
         let configs: [String] = [
+            "carousel-01-rounded-polished",
+            "carousel-02-squared-corners",
+            "carousel-03-mixed-sizes",
+            "carousel-04-snap-start",
+            "carousel-05-snap-end",
+            "carousel-06-chrome-arrows-loop",
+            "carousel-07-vertical",
+            "carousel-08-hero-edge-to-edge",
+            "carousel-09-image-background",
+            "carousel-10-edge-duplicate-ids",
+            "carousel-11-edge-empty",
             //"test-001-vertical-simple",
             "test-002-horizontal-simple",
             "test-003-box-simple",
             "test-004-stack-simple",
-            "test-005-gallery-simple",
             "test-006-vertical-empty",
             "test-007-vertical-single-child",
             "test-008-vertical-3-children",
@@ -100,13 +110,6 @@ final class NativeDisplayConfigTests: XCTestCase {
             "test-021-stack-single-child",
             "test-022-stack-3-children",
             "test-023-stack-5-children",
-            "test-024-gallery-empty",
-            "test-025-gallery-single-child",
-            "test-026-gallery-3-children-snapping",
-            "test-027-gallery-5-children-snapping",
-            "test-028-gallery-10-children-snapping",
-            "test-029-gallery-3-children-free-flow",
-            "test-030-gallery-3-children-free-flow-grid",
             "test-031-vertical-spaced",
             "test-032-vertical-space-between",
             "test-033-vertical-space-evenly",
@@ -126,7 +129,6 @@ final class NativeDisplayConfigTests: XCTestCase {
             "test-047-horizontal-percent-width",
             "test-048-vertical-mixed-units",
             "test-049-nested-mixed-arrangements",
-            "test-050-gallery-spacing-variations",
             "test-051-all-text-elements",
             "test-052-all-image-elements",
             "test-053-all-button-elements",
@@ -140,7 +142,6 @@ final class NativeDisplayConfigTests: XCTestCase {
             "test-061-article-layout",
             "test-062-action-sheet",
             "test-063-stats-card",
-            "test-064-gallery-item",
             "test-065-notification",
             "test-066-pricing-card",
             "test-067-hero-banner",
@@ -176,7 +177,6 @@ final class NativeDisplayConfigTests: XCTestCase {
             "test-097-offset-mixed-units",
             "test-098-offset-percent-nested",
             "test-099-offset-percent-with-padding",
-            "test-100-offset-percent-gallery-peek",
             "test-101-aspect-ratio-square-fixed-width",
             "test-102-aspect-ratio-16-9-fixed-width",
             "test-103-aspect-ratio-4-3-fixed-width",
@@ -189,7 +189,6 @@ final class NativeDisplayConfigTests: XCTestCase {
             "test-110-aspect-ratio-mixed-container",
             "test-111-combined-aspect-offset-box",
             "test-112-combined-nested-complex",
-            "test-113-combined-gallery-aspect-peek",
             "test-114-combined-product-grid",
             "test-115-combined-showcase-all",
             "test-116-match-parent-comprehensive",
@@ -233,26 +232,6 @@ final class NativeDisplayConfigTests: XCTestCase {
             "test-154-nested-box-deep",
             "test-155-all-element-types",
             "test-156-button-backgrounds",
-            "test-157-gallery-box-freeflow-indicators-navbtns",
-            "test-158-gallery-box-freeflow-indicators-only",
-            "test-159-gallery-box-freeflow-navbtns-only",
-            "test-160-gallery-box-freeflow-minimal",
-            "test-161-gallery-box-freeflow-tall-images",
-            "test-162-gallery-box-freeflow-video-items",
-            "test-163-gallery-box-freeflow-button-items",
-            "test-164-gallery-box-freeflow-5items",
-            "test-165-gallery-box-grid2col-indicators-navbtns",
-            "test-166-gallery-box-grid2col-indicators-only",
-            "test-167-gallery-box-grid2col-navbtns-only",
-            "test-168-gallery-box-grid2col-minimal",
-            "test-169-gallery-box-grid3col-indicators",
-            "test-170-gallery-box-grid3col-navbtns",
-            "test-171-gallery-box-grid2col-video",
-            "test-172-gallery-box-grid2col-vertical",
-            "test-173-gallery-box-snapping-indicators-navbtns",
-            "test-174-gallery-box-snapping-indicators-only",
-            "test-175-gallery-box-snapping-navbtns-only",
-            "test-176-gallery-box-snapping-minimal",
             "test-VERIFY-percentage-offset-fix",
         ]
 

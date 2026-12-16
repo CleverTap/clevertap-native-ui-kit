@@ -451,13 +451,19 @@ struct FlowGalleryView: View {
 
         switch kind {
         case .freeFlow:
-            // Per-slide % width resolution is KEPT: pass the resolved carousel
-            // size as parentSize and let the child's LayoutModifier size itself.
+            // Per-slide % width resolution is KEPT. Resolve it against the carousel
+            // content box LESS one inter-item gap, so e.g. two 50% slides plus the
+            // gap between them fit exactly instead of overflowing by `spacing` (the
+            // LazyHStack/LazyVStack adds the gap back). free_flow only; grid forces
+            // its own extent below.
             RenderNode(
                 node: slideNode,
                 resolvedStyles: resolvedStyles,
                 evaluator: evaluator,
-                parentSize: containerSize,
+                parentSize: CGSize(
+                    width: isHorizontal ? max(0, containerSize.width - config.spacing) : containerSize.width,
+                    height: isHorizontal ? containerSize.height : max(0, containerSize.height - config.spacing)
+                ),
                 rootHeight: rootHeight,
                 actionHandler: actionHandler,
                 componentListener: componentListener
@@ -640,7 +646,10 @@ extension GalleryConfig {
     /// Flow snap always uses leading-edge (start) alignment regardless of which
     /// non-continuous value is set. The model default is NOT changed.
     var isFlowSnapEnabled: Bool {
-        snapBehavior == .start || snapBehavior == .end
+        // Indicators imply paged scroll: a fling snaps to items so each dot maps to a
+        // slide. Indicator-less free_flow uses natural fling (unless start/end is set).
+        // BE sends snapBehavior only with indicators, `none` otherwise.
+        showIndicators || snapBehavior == .start || snapBehavior == .end
     }
 }
 
