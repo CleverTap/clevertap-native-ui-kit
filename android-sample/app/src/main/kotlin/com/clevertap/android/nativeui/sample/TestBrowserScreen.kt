@@ -67,6 +67,9 @@ fun TestBrowserScreen() {
             "carousel-12-tall-cards.json",
             "carousel-13-tall-fullwidth.json",
             "carousel-14-freeflow-nodots.json",
+            "carousel-15-banners.json",
+            "carousel-16-banners-fullwidth.json",
+            "carousel-17-banners-nodots.json",
             // Production CleverTap response fixtures - real native_display_config
             // payloads captured from server logs, transcribed verbatim into JSON.
             "prod-001-box-1x1-2buttons.json",
