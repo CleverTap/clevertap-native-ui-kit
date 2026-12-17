@@ -24,10 +24,10 @@
     "style": {
       "background": {
         "type": "linear_gradient",
-        "angle": 135,
+        "angle": 60,
         "colors": [
-          "#2b5876",
-          "#4e4376"
+          "#1F1C2C",
+          "#928DAB"
         ]
       },
       "borderRadius": {
