@@ -21,6 +21,9 @@
 		34368B224FAD90596CB6D4A7 /* carousel-12-tall-cards.json in Resources */ = {isa = PBXBuildFile; fileRef = A4F674CBACD169F65C9DF24E /* carousel-12-tall-cards.json */; };
 		393E9B83BBA5D25F451D8CDB /* carousel-13-tall-fullwidth.json in Resources */ = {isa = PBXBuildFile; fileRef = 9481743F33BF81554D379377 /* carousel-13-tall-fullwidth.json */; };
 		2BA08414114BC0DF7883BAF5 /* carousel-14-freeflow-nodots.json in Resources */ = {isa = PBXBuildFile; fileRef = 7698844C9B0359256DD93140 /* carousel-14-freeflow-nodots.json */; };
+		93CCF736CF9F4100C2CD71E6 /* carousel-15-banners.json in Resources */ = {isa = PBXBuildFile; fileRef = E46947617DDD887C1D40B9A1 /* carousel-15-banners.json */; };
+		B74686F28905117F324C1579 /* carousel-16-banners-fullwidth.json in Resources */ = {isa = PBXBuildFile; fileRef = C7105B68AED471DC09986FA1 /* carousel-16-banners-fullwidth.json */; };
+		91F8FDB1C1664A8B7A0D5BB1 /* carousel-17-banners-nodots.json in Resources */ = {isa = PBXBuildFile; fileRef = 653DCF5FDFB21C4096F733F4 /* carousel-17-banners-nodots.json */; };
 		036107E9AD234ED9BB5EEAAC /* UIKitTestViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92256EDB1A19444DA4496980 /* UIKitTestViewController.swift */; };
 		036107EA1A4B4ED9BB5EEAAC /* UIKitSlotDemoViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92256EDC2B5A1A4FDA4496981 /* UIKitSlotDemoViewController.swift */; };
 		4113027B2F33E757004B6254 /* BannerDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 411302792F33E757004B6254 /* BannerDetailView.swift */; };
@@ -236,6 +239,9 @@
 		A4F674CBACD169F65C9DF24E /* carousel-12-tall-cards.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-12-tall-cards.json"; sourceTree = "<group>"; };
 		9481743F33BF81554D379377 /* carousel-13-tall-fullwidth.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-13-tall-fullwidth.json"; sourceTree = "<group>"; };
 		7698844C9B0359256DD93140 /* carousel-14-freeflow-nodots.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-14-freeflow-nodots.json"; sourceTree = "<group>"; };
+		E46947617DDD887C1D40B9A1 /* carousel-15-banners.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-15-banners.json"; sourceTree = "<group>"; };
+		C7105B68AED471DC09986FA1 /* carousel-16-banners-fullwidth.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-16-banners-fullwidth.json"; sourceTree = "<group>"; };
+		653DCF5FDFB21C4096F733F4 /* carousel-17-banners-nodots.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-17-banners-nodots.json"; sourceTree = "<group>"; };
 		101EC9E0C1884FBF8FFB4BF9 /* RootTabBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabBarController.swift; sourceTree = "<group>"; };
 		3D5EB2E9E800427CA5A8E66E /* test-172-video-fullscreen-openurl.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "test-172-video-fullscreen-openurl.json"; sourceTree = "<group>"; };
 		411302792F33E757004B6254 /* BannerDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BannerDetailView.swift; sourceTree = "<group>"; };
@@ -486,6 +492,9 @@
 				A4F674CBACD169F65C9DF24E /* carousel-12-tall-cards.json */,
 				9481743F33BF81554D379377 /* carousel-13-tall-fullwidth.json */,
 				7698844C9B0359256DD93140 /* carousel-14-freeflow-nodots.json */,
+				E46947617DDD887C1D40B9A1 /* carousel-15-banners.json */,
+				C7105B68AED471DC09986FA1 /* carousel-16-banners-fullwidth.json */,
+				653DCF5FDFB21C4096F733F4 /* carousel-17-banners-nodots.json */,
 				41E6E7602F90F93E0004B077 /* test-177-html-inline-basic.json */,
 				41E6E7612F90F93E0004B077 /* test-178-html-with-javascript.json */,
 				41E6E7622F90F93E0004B077 /* test-179-html-transparent-bg.json */,
@@ -826,6 +835,9 @@
 				34368B224FAD90596CB6D4A7 /* carousel-12-tall-cards.json in Resources */,
 				393E9B83BBA5D25F451D8CDB /* carousel-13-tall-fullwidth.json in Resources */,
 				2BA08414114BC0DF7883BAF5 /* carousel-14-freeflow-nodots.json in Resources */,
+				93CCF736CF9F4100C2CD71E6 /* carousel-15-banners.json in Resources */,
+				B74686F28905117F324C1579 /* carousel-16-banners-fullwidth.json in Resources */,
+				91F8FDB1C1664A8B7A0D5BB1 /* carousel-17-banners-nodots.json in Resources */,
 				41C5EB1F2F3B40460066BE34 /* banner-01-hero-summer-sale.json in Resources */,
 				41C5EB202F3B40460066BE34 /* banner-02-product-iphone.json in Resources */,
 				41C5EB212F3B40460066BE34 /* banner-03-announcement-update.json in Resources */,
