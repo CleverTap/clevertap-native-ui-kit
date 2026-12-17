@@ -24,10 +24,10 @@
     "style": {
       "background": {
         "type": "linear_gradient",
-        "angle": 135,
+        "angle": 225,
         "colors": [
-          "#2b5876",
-          "#4e4376"
+          "#4B1248",
+          "#F0C27B"
         ]
       },
       "borderRadius": {
@@ -76,10 +76,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 225,
             "colors": [
-              "#f093fb",
-              "#f5576c"
+              "#FF512F",
+              "#DD2476"
             ]
           },
           "borderRadius": {
@@ -196,10 +196,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 270,
             "colors": [
-              "#4facfe",
-              "#00f2fe"
+              "#1FA2FF",
+              "#12D8FA"
             ]
           },
           "borderRadius": {
@@ -316,10 +316,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 315,
             "colors": [
-              "#43e97b",
-              "#38f9d7"
+              "#F857A6",
+              "#FF5858"
             ]
           },
           "borderRadius": {
@@ -436,10 +436,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 60,
             "colors": [
-              "#fa709a",
-              "#fee140"
+              "#B24592",
+              "#F15F79"
             ]
           },
           "borderRadius": {
@@ -558,8 +558,8 @@
             "type": "linear_gradient",
             "angle": 135,
             "colors": [
-              "#30cfd0",
-              "#330867"
+              "#5F2C82",
+              "#49A09D"
             ]
           },
           "borderRadius": {
@@ -676,10 +676,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 90,
             "colors": [
-              "#ff9a9e",
-              "#fad0c4"
+              "#DA22FF",
+              "#9733EE"
             ]
           },
           "borderRadius": {

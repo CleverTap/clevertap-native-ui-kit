@@ -55,10 +55,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 60,
             "colors": [
-              "#f093fb",
-              "#f5576c"
+              "#F7971E",
+              "#FFD200"
             ]
           },
           "borderRadius": {
@@ -177,8 +177,8 @@
             "type": "linear_gradient",
             "angle": 135,
             "colors": [
-              "#4facfe",
-              "#00f2fe"
+              "#8E2DE2",
+              "#4A00E0"
             ]
           },
           "borderRadius": {
@@ -295,10 +295,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 90,
             "colors": [
-              "#43e97b",
-              "#38f9d7"
+              "#00C9FF",
+              "#92FE9D"
             ]
           },
           "borderRadius": {
@@ -415,10 +415,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 45,
             "colors": [
-              "#fa709a",
-              "#fee140"
+              "#FF512F",
+              "#DD2476"
             ]
           },
           "borderRadius": {
