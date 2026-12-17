@@ -397,10 +397,27 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     });
   }, [flowSnap, mode, node.children, flowRefWidth, flowRefHeight, isVertical]);
 
-  const flowSnapOffsets = useMemo(
-    () => (slideMainExtents ? computeFlowSnapOffsets(slideMainExtents, spacing) : undefined),
-    [slideMainExtents, spacing],
-  );
+  const flowSnapOffsets = useMemo(() => {
+    if (!slideMainExtents) return undefined;
+    const offsets = computeFlowSnapOffsets(slideMainExtents, spacing);
+    // Snap-end guard (parity: Android c6d5008 / iOS 91db77d). At the physical end
+    // the last slide is already fully visible (trailing-aligned), but its leading
+    // edge can't reach the viewport start — there isn't enough content trailing it.
+    // Native snapToOffsets would then settle on the nearest *reachable* leading
+    // edge (the 2nd-last slide) and snap BACK, clipping the last slide so it's
+    // never fully visible. Clamp any offset that sits past the physical end
+    // (offset > maxScroll, the layout-time form of
+    // contentOffset + layoutMeasurement >= contentSize) to the trailing-aligned
+    // end, so a fling to the end holds there with the last slide fully visible
+    // instead of snapping to the 2nd-last leading edge. free_flow only;
+    // snapping/grid don't use these offsets and are untouched.
+    const contentMain =
+      slideMainExtents.reduce((sum, ext) => sum + ext, 0) +
+      spacing * Math.max(0, slideMainExtents.length - 1);
+    const viewportMain = isVertical ? carousel.height : carousel.width;
+    const maxScroll = Math.max(0, contentMain - viewportMain);
+    return offsets.map((o) => (o > maxScroll ? maxScroll : o));
+  }, [slideMainExtents, spacing, isVertical, carousel.height, carousel.width]);
 
   // Paging and snap settings.
   // - snapping: unchanged (full-page pager; peek uses snapToInterval + center).

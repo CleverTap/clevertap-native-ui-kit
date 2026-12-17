@@ -23,6 +23,9 @@ export const ALL_CONFIGS: TestConfig[] = [
   { id: 'carousel-09-image-background', filename: 'carousel-09-image-background', config: require('../../../test-configs/carousel-09-image-background.json') },
   { id: 'carousel-10-edge-duplicate-ids', filename: 'carousel-10-edge-duplicate-ids', config: require('../../../test-configs/carousel-10-edge-duplicate-ids.json') },
   { id: 'carousel-11-edge-empty', filename: 'carousel-11-edge-empty', config: require('../../../test-configs/carousel-11-edge-empty.json') },
+  { id: 'carousel-12-tall-cards', filename: 'carousel-12-tall-cards', config: require('../../../test-configs/carousel-12-tall-cards.json') },
+  { id: 'carousel-13-tall-fullwidth', filename: 'carousel-13-tall-fullwidth', config: require('../../../test-configs/carousel-13-tall-fullwidth.json') },
+  { id: 'carousel-14-freeflow-nodots', filename: 'carousel-14-freeflow-nodots', config: require('../../../test-configs/carousel-14-freeflow-nodots.json') },
   // Production CleverTap response fixtures - real native_display_config payloads
   // captured from server logs, transcribed verbatim into JSON. They live at the
   // top of the Browser tab so they're the first thing visible when the app opens.
