@@ -24,10 +24,10 @@
     "style": {
       "background": {
         "type": "linear_gradient",
-        "angle": 135,
+        "angle": 45,
         "colors": [
-          "#2b5876",
-          "#4e4376"
+          "#1A2980",
+          "#26D0CE"
         ]
       },
       "borderRadius": {
@@ -58,10 +58,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 45,
             "colors": [
-              "#f093fb",
-              "#f5576c"
+              "#B24592",
+              "#F15F79"
             ]
           },
           "borderRadius": {
@@ -178,10 +178,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 180,
             "colors": [
-              "#4facfe",
-              "#00f2fe"
+              "#5F2C82",
+              "#49A09D"
             ]
           },
           "borderRadius": {
@@ -298,10 +298,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 0,
             "colors": [
-              "#43e97b",
-              "#38f9d7"
+              "#DA22FF",
+              "#9733EE"
             ]
           },
           "borderRadius": {
@@ -418,10 +418,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 225,
             "colors": [
-              "#fa709a",
-              "#fee140"
+              "#348F50",
+              "#56B4D3"
             ]
           },
           "borderRadius": {
@@ -538,10 +538,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 270,
             "colors": [
-              "#30cfd0",
-              "#330867"
+              "#FF9966",
+              "#FF5E62"
             ]
           },
           "borderRadius": {
@@ -658,10 +658,10 @@
         "style": {
           "background": {
             "type": "linear_gradient",
-            "angle": 135,
+            "angle": 315,
             "colors": [
-              "#ff9a9e",
-              "#fad0c4"
+              "#EECDA3",
+              "#EF629F"
             ]
           },
           "borderRadius": {
