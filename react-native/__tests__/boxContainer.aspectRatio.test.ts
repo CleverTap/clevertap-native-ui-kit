@@ -3,27 +3,45 @@ import type { Dimension, Layout } from '../src/models/Layout';
 
 const dp = (value: number): Dimension => ({ value, unit: 'dp' });
 const pct = (value: number): Dimension => ({ value, unit: 'percent' });
+const matchParent = (): Dimension => ({ value: 0, unit: 'dp', special: 'match_parent' });
 
 const ROOT_W = 1000;
 const ROOT_H = 800;
 
 // The BOX computes its pixel size itself (to lay out absolute children). It must
-// honor the same rule as the other SDKs: aspectRatio takes the FULL parent width
-// and derives height = width / aspectRatio, ignoring width.percent/height.percent;
-// skipped only when BOTH width and height are fixed (dp/sp/px).
-describe('resolveBoxDimensionsPx — aspectRatio overrides percent (parity)', () => {
-  it('AR + percent width/height: full parent width, height = width/AR (percent ignored)', () => {
+// honor the same rule as the other SDKs (Android reference applySizing): when
+// aspectRatio is set and NOT both width/height are fixed, the box resolves its
+// WIDTH against the parent (honoring width.percent / match_parent) and derives
+// height = resolvedWidth / aspectRatio, ignoring height.percent. The height-only
+// case inverts. Skipped only when BOTH width and height are fixed (dp/sp/px).
+describe('resolveBoxDimensionsPx — aspectRatio honors width% and derives height (parity)', () => {
+  it('AR + percent width/height: width% honored, height = width/AR (percent height ignored)', () => {
     const layout: Layout = { width: pct(80), height: pct(60), aspectRatio: 2 };
     const r = resolveBoxDimensionsPx(layout, ROOT_W, ROOT_H);
-    expect(r.width).toBe(ROOT_W); // full width — NOT 80% (800)
-    expect(r.height).toBeCloseTo(ROOT_W / 2);
+    expect(r.width).toBeCloseTo(800); // 80% of 1000 — NOT full width
+    expect(r.height).toBeCloseTo(800 / 2); // derived from resolved width
   });
 
-  it('AR with only width fixed (not both fixed): still full parent width', () => {
-    const layout: Layout = { width: dp(300), height: pct(50), aspectRatio: 2 };
+  it('AR + match_parent width: full parent width, height derived', () => {
+    const layout: Layout = { width: matchParent(), height: pct(50), aspectRatio: 2 };
     const r = resolveBoxDimensionsPx(layout, ROOT_W, ROOT_H);
     expect(r.width).toBe(ROOT_W);
     expect(r.height).toBeCloseTo(ROOT_W / 2);
+  });
+
+  it('AR + width absent: fills full parent width, height derived', () => {
+    const layout: Layout = { height: pct(50), aspectRatio: 2 } as Layout;
+    // width absent but height present => height-only inverse (honor height).
+    const r = resolveBoxDimensionsPx(layout, ROOT_W, ROOT_H);
+    expect(r.height).toBeCloseTo(400); // 50% of 800
+    expect(r.width).toBeCloseTo(400 * 2); // derived from height
+  });
+
+  it('AR with only width fixed (dp, not both fixed): fixed width honored, height derived', () => {
+    const layout: Layout = { width: dp(300), height: pct(50), aspectRatio: 2 };
+    const r = resolveBoxDimensionsPx(layout, ROOT_W, ROOT_H);
+    expect(r.width).toBe(300);
+    expect(r.height).toBeCloseTo(150);
   });
 
   it('BOTH width & height fixed: AR skipped, fixed box wins', () => {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, FlatList, Pressable, Text } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import type { NativeDisplayContainer } from '../../models/NativeDisplayNode';
@@ -7,11 +7,21 @@ import type { ResolvedStyles } from '../../models/NativeDisplayConfig';
 import type { ActionHandler } from '../../handler/ActionHandler';
 import type { RenderNodeProps } from '../types';
 import type { ArrowStyle } from '../../models/GalleryConfig';
-import { resolveLayoutStyle, resolveNodeStyle } from '../layoutModifier';
+import { resolveLayoutStyle, resolveNodeStyle, resolveSpacingStyle } from '../layoutModifier';
 import { parseColor } from '../../utils/color';
 import { useRootSize } from '../../context/RootSizeContext';
+import { ParentSizeProvider } from '../../context/ParentSizeContext';
+import { resolveBoxDimensionsPx } from './boxDimensions';
+import {
+  resolveCarouselContent,
+  isFlowSnapEnabled,
+  computeFlowSnapOffsets,
+  effectiveItemsPerView,
+  gridItemMainSize,
+} from './galleryLayout';
 import { BackgroundRenderer } from '../BackgroundRenderer';
 import { TappableContainer } from '../TappableContainer';
+import { makeSlideKeyExtractor } from './galleryKeys';
 
 interface GalleryContainerProps {
   node: NativeDisplayContainer;
@@ -184,12 +194,34 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   const [activeIndex, setActiveIndex] = useState(initialPage);
   const activeIndexRef = useRef(initialPage);
   const flatListRef = useRef<FlatList>(null);
+  // Stable child count for the viewability callback, which must keep a constant
+  // identity (FlatList rejects a changing onViewableItemsChanged). Updated each render.
+  const countRef = useRef(node.children.length);
+  countRef.current = node.children.length;
 
   // Container dimensions
   const containerWidth =
     typeof layoutStyle.width === 'number' ? layoutStyle.width : rootWidth;
   const containerHeight =
     typeof layoutStyle.height === 'number' ? layoutStyle.height : rootHeight;
+
+  // Carousel content box (inside the gallery's own padding), resolved in pixels.
+  // This is the reference every per-slide percent width resolves against in
+  // free_flow — honouring aspectRatio on the root (guide §6). It is handed to
+  // slides through ParentSizeContext so a % width never collapses.
+  const pad = layout.padding ? resolveSpacingStyle(layout.padding) : null;
+  const padH = pad ? pad.paddingLeft + pad.paddingRight : 0;
+  const padV = pad ? pad.paddingTop + pad.paddingBottom : 0;
+  const carousel = resolveCarouselContent(layout, rootWidth, rootHeight, padH, padV);
+  // free_flow per-slide % resolves against the carousel content box LESS one
+  // inter-item gap, so e.g. two 50% slides + the gap between them fit exactly
+  // instead of overflowing by `spacing` (the FlatList adds the gap back via the
+  // ItemSeparator). Applied to the main axis only.
+  const flowRefWidth = Math.max(0, carousel.width - (isVertical ? 0 : spacing));
+  const flowRefHeight = Math.max(0, carousel.height - (isVertical ? spacing : 0));
+
+  // effectiveItemsPerView = columns ?? itemsPerView (guide §3).
+  const effItemsPerView = effectiveItemsPerView(galleryConfig);
 
   // Item size
   const peekBefore = peek?.before ?? 0;
@@ -216,12 +248,9 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   } else {
     // Horizontal gallery
     if (mode === 'free_flow_grid') {
-      if (columns > 1) {
-        // Grid: width comes from itemsPerView (visible columns per screen)
-        itemWidth = (containerWidth - spacing * (itemsPerView - 1)) / itemsPerView;
-      } else {
-        itemWidth = (containerWidth - spacing * (itemsPerView - 1)) / itemsPerView;
-      }
+      // Grid width from effectiveItemsPerView against the carousel content width
+      // (guide §2.3): (w − spacing×(n−1)) / n. Fractional n (e.g. 2.5) peeks.
+      itemWidth = gridItemMainSize(carousel.width, spacing, effItemsPerView);
     } else if (mode === 'snapping') {
       itemWidth = containerWidth - peekBefore - peekAfter;
     } else {
@@ -292,15 +321,29 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   }, [autoScrollInterval, infiniteScroll, node.children.length, scrollToIndex]);
 
   // FlatList callbacks
-  const keyExtractor = useCallback((item: typeof node.children[0]) => item.id, []);
+  // Slides are keyed by id, but a malformed config can carry duplicate sibling
+  // ids. Build a collision-safe extractor once per children set: unique ids are
+  // used as-is; duplicates fall back to `${id}#${index}` (and warn once) so the
+  // gallery never emits React duplicate-key warnings or mis-associates state.
+  const keyExtractor = useMemo(() => makeSlideKeyExtractor(node.children), [node.children]);
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
-      if (viewableItems.length > 0 && viewableItems[0]!.index != null) {
-        const idx = viewableItems[0]!.index;
-        activeIndexRef.current = idx;
-        setActiveIndex(idx);
-      }
+      const indices = viewableItems
+        .map((v) => v.index)
+        .filter((i): i is number => i != null);
+      if (indices.length === 0) return;
+      const leading = indices[0]!;
+      const lastVisible = indices[indices.length - 1]!;
+      // At the physical end the last slide can never become the leading item in a
+      // peek carousel, so the leading index saturates below the last — leaving the
+      // final dot unselectable and preventing autoscroll from wrapping. When the
+      // last slide is visible after scrolling, pin the active index to it so the
+      // final dot activates and the autoscroll `next >= count` wrap reaches slide 0.
+      const count = countRef.current;
+      const idx = lastVisible === count - 1 && leading > 0 ? count - 1 : leading;
+      activeIndexRef.current = idx;
+      setActiveIndex(idx);
     },
     [],
   );
@@ -338,12 +381,71 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     [spacing, isVertical],
   );
 
-  // Paging and snap settings
+  // Flow-mode snap-to-viewport: enabled iff snapBehavior ∈ {start, end}; none /
+  // center (incl. the model default) mean continuous / no snap. Flow snap always
+  // aligns leading-edge (start) regardless of which non-continuous value is set
+  // (guide §4.1, D2).
+  const flowSnap = isFlowSnapEnabled(mode, snapBehaviorRaw, showIndicators);
+
+  // Per-slide main-axis extents, only needed for free_flow leading-edge snap
+  // (slides have individual % widths, so there is no single interval).
+  const slideMainExtents = useMemo(() => {
+    if (!flowSnap || mode !== 'free_flow') return undefined;
+    return node.children.map((c) => {
+      const box = resolveBoxDimensionsPx(c.layout ?? {}, flowRefWidth, flowRefHeight);
+      return isVertical ? box.height : box.width;
+    });
+  }, [flowSnap, mode, node.children, flowRefWidth, flowRefHeight, isVertical]);
+
+  const flowSnapOffsets = useMemo(() => {
+    if (!slideMainExtents) return undefined;
+    const offsets = computeFlowSnapOffsets(slideMainExtents, spacing);
+    // Snap-end guard (parity: Android c6d5008 / iOS 91db77d). At the physical end
+    // the last slide is already fully visible (trailing-aligned), but its leading
+    // edge can't reach the viewport start — there isn't enough content trailing it.
+    // Native snapToOffsets would then settle on the nearest *reachable* leading
+    // edge (the 2nd-last slide) and snap BACK, clipping the last slide so it's
+    // never fully visible. Clamp any offset that sits past the physical end
+    // (offset > maxScroll, the layout-time form of
+    // contentOffset + layoutMeasurement >= contentSize) to the trailing-aligned
+    // end, so a fling to the end holds there with the last slide fully visible
+    // instead of snapping to the 2nd-last leading edge. free_flow only;
+    // snapping/grid don't use these offsets and are untouched.
+    const contentMain =
+      slideMainExtents.reduce((sum, ext) => sum + ext, 0) +
+      spacing * Math.max(0, slideMainExtents.length - 1);
+    const viewportMain = isVertical ? carousel.height : carousel.width;
+    const maxScroll = Math.max(0, contentMain - viewportMain);
+    return offsets.map((o) => (o > maxScroll ? maxScroll : o));
+  }, [slideMainExtents, spacing, isVertical, carousel.height, carousel.width]);
+
+  // Paging and snap settings.
+  // - snapping: unchanged (full-page pager; peek uses snapToInterval + center).
+  // - free_flow + snap: snapToOffsets at each slide's leading edge.
+  // - free_flow_grid + snap: uniform snapToInterval at the leading edge.
+  // - flow + no snap: nothing set -> continuous free scroll.
   const pagingEnabled = mode === 'snapping' && !peek;
-  const snapToInterval =
-    mode === 'snapping' && peek
+  let snapToInterval: number | undefined;
+  let snapToOffsets: number[] | undefined;
+  let snapToAlignmentFinal = snapAlignment;
+
+  if (mode === 'snapping') {
+    snapToInterval = peek
       ? (isVertical ? (itemHeight ?? 0) : itemWidth) + spacing
       : undefined;
+  } else if (flowSnap) {
+    snapToAlignmentFinal = 'start';
+    if (mode === 'free_flow') {
+      snapToOffsets = flowSnapOffsets;
+    } else {
+      // free_flow_grid: uniform item size -> a single interval snaps per item.
+      snapToInterval = (isVertical ? (itemHeight ?? 0) : itemWidth) + spacing;
+    }
+  }
+
+  // Continuous free scroll should decelerate naturally; any snap decelerates
+  // fast so it settles on a stop. snapping stays 'fast' as before.
+  const snapActive = pagingEnabled || snapToInterval != null || snapToOffsets != null;
 
   const contentPaddingStart = peekBefore > 0 ? peekBefore : undefined;
   const contentPaddingEnd = peekAfter > 0 ? peekAfter : undefined;
@@ -358,6 +460,63 @@ export const GalleryContainer = React.memo(function GalleryContainer({
           index,
         })
       : undefined;
+
+  const flatList = (
+    <FlatList
+      // FlatList can't change numColumns after mount, so key on the values
+      // that affect it to force a remount when they change.
+      key={`${mode}-${orientation}-${columns}`}
+      ref={flatListRef}
+      data={node.children}
+      horizontal={!isVertical}
+      keyExtractor={keyExtractor}
+      renderItem={renderItem}
+      ItemSeparatorComponent={ItemSeparator}
+      pagingEnabled={pagingEnabled}
+      snapToInterval={snapToInterval}
+      snapToOffsets={snapToOffsets}
+      snapToAlignment={snapToAlignmentFinal}
+      // Flow snap settles one slide per swipe (leading-edge). snapping keeps its
+      // original momentum, so this is scoped to the flow modes only.
+      disableIntervalMomentum={flowSnap}
+      decelerationRate={snapActive ? 'fast' : 'normal'}
+      showsHorizontalScrollIndicator={false}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={
+        contentPaddingStart != null || contentPaddingEnd != null
+          ? isVertical
+            ? { paddingTop: contentPaddingStart, paddingBottom: contentPaddingEnd }
+            : { paddingStart: contentPaddingStart, paddingEnd: contentPaddingEnd }
+          : undefined
+      }
+      onViewableItemsChanged={tracksViewability ? onViewableItemsChanged : undefined}
+      viewabilityConfig={VIEWABILITY_CONFIG}
+      initialScrollIndex={initialPage > 0 ? initialPage : undefined}
+      getItemLayout={getItemLayout}
+      // Multi-column grid, vertical only (FlatList numColumns needs vertical scroll)
+      numColumns={!isVertical || mode !== 'free_flow_grid' ? undefined : columns > 1 ? columns : undefined}
+    />
+  );
+
+  // free_flow slides size themselves against the carousel content box, which we
+  // provide here so a per-slide % width resolves against the carousel (not the
+  // app root) and never collapses (guide §6). The other modes force the slide
+  // size via the item wrapper, so they intentionally do NOT get this context —
+  // keeping snapping unchanged.
+  const carouselList =
+    mode === 'free_flow' ? (
+      <ParentSizeProvider
+        value={{
+          width: flowRefWidth,
+          height: flowRefHeight,
+          heightBounded: carousel.heightBounded,
+        }}
+      >
+        {flatList}
+      </ParentSizeProvider>
+    ) : (
+      flatList
+    );
 
   return (
     <TappableContainer
@@ -376,36 +535,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
           {null}
         </BackgroundRenderer>
       )}
-      <FlatList
-        // FlatList can't change numColumns after mount, so key on the values
-        // that affect it to force a remount when they change.
-        key={`${mode}-${orientation}-${columns}`}
-        ref={flatListRef}
-        data={node.children}
-        horizontal={!isVertical}
-        keyExtractor={keyExtractor}
-        renderItem={renderItem}
-        ItemSeparatorComponent={ItemSeparator}
-        pagingEnabled={pagingEnabled}
-        snapToInterval={snapToInterval}
-        snapToAlignment={snapAlignment}
-        decelerationRate="fast"
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={
-          contentPaddingStart != null || contentPaddingEnd != null
-            ? isVertical
-              ? { paddingTop: contentPaddingStart, paddingBottom: contentPaddingEnd }
-              : { paddingStart: contentPaddingStart, paddingEnd: contentPaddingEnd }
-            : undefined
-        }
-        onViewableItemsChanged={tracksViewability ? onViewableItemsChanged : undefined}
-        viewabilityConfig={VIEWABILITY_CONFIG}
-        initialScrollIndex={initialPage > 0 ? initialPage : undefined}
-        getItemLayout={getItemLayout}
-        // Multi-column grid, vertical only (FlatList numColumns needs vertical scroll)
-        numColumns={!isVertical || mode !== 'free_flow_grid' ? undefined : columns > 1 ? columns : undefined}
-      />
+      {carouselList}
 
       {showIndicators && (
         <Indicator
