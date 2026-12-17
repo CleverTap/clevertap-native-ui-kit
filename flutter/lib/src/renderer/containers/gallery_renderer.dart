@@ -763,6 +763,13 @@ class _FlowGalleryState extends State<_FlowGallery> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _isSettling = false;
       if (!mounted || !_controller.hasClients || _slideStarts.isEmpty) return;
+      // At the physical end the last slide's leading edge can't reach the
+      // viewport start (not enough content after it), so snapping to the nearest
+      // leading edge resolves to the 2nd-last slide and clips the last slide.
+      // Hold position so the last slide stays fully visible (trailing-aligned).
+      // Parity with Android (guard snap behind canScrollForward) and iOS
+      // (guard !atEnd else return).
+      if (_atEnd()) return;
       final target = _nearestIndex();
       final atTarget =
           (_controller.offset - _clampTarget(_slideStarts[target])).abs() < 0.5;
