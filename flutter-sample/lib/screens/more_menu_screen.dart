@@ -6,6 +6,7 @@ import 'animation_demo_screen.dart';
 import 'home_screen_demo.dart';
 import 'bridge_integration_screen.dart';
 import 'other_demos_screen.dart';
+import 'carousel_parity_screen.dart';
 
 class MoreMenuScreen extends StatelessWidget {
   const MoreMenuScreen({super.key});
@@ -17,6 +18,7 @@ class MoreMenuScreen extends StatelessWidget {
     (Icons.auto_awesome, 'Animations', 'Container and element animations'),
     (Icons.house_outlined, 'Home Screen', 'Example home screen layout'),
     (Icons.grid_view, 'Other Demos', 'Gallery, E-commerce, Social, Dashboard'),
+    (Icons.view_carousel, 'Free-flow Carousel Parity', 'Dashboard-style free_flow carousel (cross-platform)'),
   ];
 
   Widget _destinationFor(String title) {
@@ -27,6 +29,7 @@ class MoreMenuScreen extends StatelessWidget {
       'Animations' => const AnimationDemoScreen(),
       'Home Screen' => const _FullScreenShell(title: 'Home Screen', child: _HomeScreenShell()),
       'Other Demos' => const _FullScreenShell(title: 'Other Demos', child: OtherDemosScreen()),
+      'Free-flow Carousel Parity' => const CarouselParityScreen(),
       _ => const SizedBox.shrink(),
     };
   }

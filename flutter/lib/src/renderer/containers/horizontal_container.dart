@@ -4,6 +4,7 @@ import '../../models/enums.dart';
 import '../../models/native_display_node.dart';
 import '../../models/style.dart';
 import '../native_display_renderer.dart';
+import '../sizing_plan.dart';
 
 class HorizontalContainer extends StatelessWidget {
   final NativeDisplayContainer node;
@@ -50,8 +51,15 @@ class HorizontalContainer extends StatelessWidget {
 
       // Percent height relative to the row height — FractionallySizedBox works
       // here because Row provides tight height constraints to its children.
+      // When aspectRatio is active and width-driven, height is DERIVED from the
+      // ratio (AspectRatio in the renderer), so the explicit height% must be
+      // ignored here — applying it too would conflict. The plan decides.
+      final plan = resolveSizingPlan(child.layout);
       final h = child.layout?.height;
-      if (h != null && h.special == null && h.unit == DimensionUnit.percent) {
+      if (plan.applyHeight &&
+          h != null &&
+          h.special == null &&
+          h.unit == DimensionUnit.percent) {
         renderer = FractionallySizedBox(
           heightFactor: h.value / 100.0,
           alignment: Alignment.topLeft,

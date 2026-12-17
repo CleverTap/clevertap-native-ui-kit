@@ -18,6 +18,7 @@ import 'elements/spacer_element.dart';
 import 'elements/text_element.dart';
 import 'native_display_scope.dart';
 import 'nd_element_registry.dart';
+import 'sizing_plan.dart';
 import 'style_applier.dart';
 
 class NativeDisplayRenderer extends StatelessWidget {
@@ -154,18 +155,34 @@ class NativeDisplayRenderer extends StatelessWidget {
 
   /// Wraps [child] with an [AspectRatio] or [SizedBox] for fixed/ratio sizing.
   ///
-  /// Mirrors the Android/iOS rule:
-  ///   - AR is applied unless BOTH width AND height are fixed (dp/sp/px).
+  /// Mirrors the Android/iOS rule via the shared [resolveSizingPlan]:
+  ///   - When aspectRatio is active (present, > 0, NOT both-fixed dp/px) the
+  ///     parent resolves the DRIVING dimension (width, or height for the rare
+  ///     height-only inverse) and [AspectRatio] derives the OTHER one. We must
+  ///     NOT also force the derived dimension here — that is exactly the
+  ///     conflict this fix removes.
   ///   - Percent is NOT treated as "fixed", so AR wins over percent dimensions.
   ///
-  /// Percent sizing is handled by the parent container (not here) to avoid
-  /// using FractionallySizedBox inside Stack/Positioned where constraints are loose.
+  /// Percent sizing itself is applied by the parent container (not here) to
+  /// avoid using FractionallySizedBox inside Stack/Positioned where constraints
+  /// are loose; this wrapper only contributes the AspectRatio (ratio case) or a
+  /// fixed-dimension SizedBox (non-ratio case).
   Widget _wrapWithSizing(Widget child, Layout? layout) {
     if (layout == null) return child;
 
+    final plan = resolveSizingPlan(layout);
+
+    // AspectRatio derives the non-driving dimension from the driving one. The
+    // driving dimension (width%, or height% for the inverse case) is resolved
+    // by the parent container; we only add the ratio so the other side follows.
+    if (plan.aspectRatioActive) {
+      return AspectRatio(aspectRatio: plan.ratio!, child: child);
+    }
+
+    // No active aspectRatio: honor fixed (dp/sp/px) dimensions directly.
+    // Percent / special dimensions are handled by the parent container.
     final w = layout.width;
     final h = layout.height;
-
     final wIsFixed = w != null &&
         w.special == null &&
         w.unit != DimensionUnit.percent &&
@@ -174,11 +191,6 @@ class NativeDisplayRenderer extends StatelessWidget {
         h.special == null &&
         h.unit != DimensionUnit.percent &&
         h.value > 0;
-
-    final ar = layout.aspectRatio;
-    if (ar != null && ar > 0 && !(wIsFixed && hIsFixed)) {
-      return AspectRatio(aspectRatio: ar, child: child);
-    }
 
     if (wIsFixed || hIsFixed) {
       return SizedBox(
