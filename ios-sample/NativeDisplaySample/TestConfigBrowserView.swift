@@ -224,6 +224,9 @@ struct TestConfigBrowserView: View {
         "carousel-09-image-background",
         "carousel-10-edge-duplicate-ids",
         "carousel-11-edge-empty",
+        "carousel-12-tall-cards",
+        "carousel-13-tall-fullwidth",
+        "carousel-14-freeflow-nodots",
     ]
 
     /// Discover all config files to show in the browser.

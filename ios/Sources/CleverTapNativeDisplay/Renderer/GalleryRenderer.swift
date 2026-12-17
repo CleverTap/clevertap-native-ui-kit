@@ -389,7 +389,7 @@ struct FlowGalleryView: View {
                         let scrolled = (offsets[0] ?? leadingInset) < leadingInset - 1
                         let lastVisible = offsets[pageCount - 1].map { $0 + itemMain <= mainExtent + 1 } ?? false
                         updateCurrentPage(leadingInset: leadingInset, atEnd: scrolled && lastVisible)
-                        scheduleSnapIfNeeded(proxy: proxy, leadingInset: leadingInset)
+                        scheduleSnapIfNeeded(proxy: proxy, leadingInset: leadingInset, atEnd: scrolled && lastVisible)
                     }
                 }
             }
@@ -529,8 +529,13 @@ struct FlowGalleryView: View {
     /// leading edge to the content start. Mirrors Android's `snapshotFlow`
     /// settle; the trade-off is a small post-settle correction instead of a
     /// natively-snapped fling.
-    private func scheduleSnapIfNeeded(proxy: ScrollViewProxy, leadingInset: CGFloat) {
+    private func scheduleSnapIfNeeded(proxy: ScrollViewProxy, leadingInset: CGFloat, atEnd: Bool = false) {
         guard config.isFlowSnapEnabled, pageCount > 1 else { return }
+        // At the physical end the last slide is already fully visible (trailing-
+        // aligned), but its leading edge can't reach the viewport start — so
+        // nearestLeadingIndex would resolve to the 2nd-last slide and snap back,
+        // clipping the last one. Hold at the end instead of snapping to leading.
+        guard !atEnd else { snapWorkItem?.cancel(); return }
         snapWorkItem?.cancel()
         let work = DispatchWorkItem {
             let target = nearestLeadingIndex(leadingInset: leadingInset)
