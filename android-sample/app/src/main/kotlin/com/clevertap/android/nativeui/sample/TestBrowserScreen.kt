@@ -64,6 +64,9 @@ fun TestBrowserScreen() {
             "carousel-09-image-background.json",
             "carousel-10-edge-duplicate-ids.json",
             "carousel-11-edge-empty.json",
+            "carousel-12-tall-cards.json",
+            "carousel-13-tall-fullwidth.json",
+            "carousel-14-freeflow-nodots.json",
             // Production CleverTap response fixtures - real native_display_config
             // payloads captured from server logs, transcribed verbatim into JSON.
             "prod-001-box-1x1-2buttons.json",
