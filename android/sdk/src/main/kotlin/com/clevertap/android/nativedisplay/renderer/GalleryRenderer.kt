@@ -667,11 +667,18 @@ private fun FlowGalleryBehaviors(
             snapshotFlow { lazyListState.isScrollInProgress }
                 .filter { scrolling -> !scrolling }
                 .collect {
-                    val target = lazyListState.nearestLeadingEdgeIndex()
-                    val atTarget = lazyListState.firstVisibleItemIndex == target &&
-                        lazyListState.firstVisibleItemScrollOffset == 0
-                    if (!atTarget) {
-                        lazyListState.animateScrollToItem(target)
+                    // At the physical end the last slide is already fully visible
+                    // (trailing-aligned), but its leading edge can't reach the viewport
+                    // start — so nearestLeadingEdgeIndex() would resolve to the 2nd-last
+                    // slide and snap back, clipping the last one. Hold at the end instead;
+                    // only snap-to-leading while there is still content to scroll forward.
+                    if (lazyListState.canScrollForward) {
+                        val target = lazyListState.nearestLeadingEdgeIndex()
+                        val atTarget = lazyListState.firstVisibleItemIndex == target &&
+                            lazyListState.firstVisibleItemScrollOffset == 0
+                        if (!atTarget) {
+                            lazyListState.animateScrollToItem(target)
+                        }
                     }
                 }
         }
