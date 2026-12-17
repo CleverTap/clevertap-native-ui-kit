@@ -18,6 +18,9 @@
 		1F76356D9B16A2356F9BEFD2 /* carousel-09-image-background.json in Resources */ = {isa = PBXBuildFile; fileRef = BD1CC23F1B30F76E243BB053 /* carousel-09-image-background.json */; };
 		2550F83A232226BFA0A6FC94 /* carousel-10-edge-duplicate-ids.json in Resources */ = {isa = PBXBuildFile; fileRef = 57949990AF8ED8601C5A8E33 /* carousel-10-edge-duplicate-ids.json */; };
 		6CF203617FE64B687E647A66 /* carousel-11-edge-empty.json in Resources */ = {isa = PBXBuildFile; fileRef = 7EA06D3D5F1926C56C3B3DA7 /* carousel-11-edge-empty.json */; };
+		34368B224FAD90596CB6D4A7 /* carousel-12-tall-cards.json in Resources */ = {isa = PBXBuildFile; fileRef = A4F674CBACD169F65C9DF24E /* carousel-12-tall-cards.json */; };
+		393E9B83BBA5D25F451D8CDB /* carousel-13-tall-fullwidth.json in Resources */ = {isa = PBXBuildFile; fileRef = 9481743F33BF81554D379377 /* carousel-13-tall-fullwidth.json */; };
+		2BA08414114BC0DF7883BAF5 /* carousel-14-freeflow-nodots.json in Resources */ = {isa = PBXBuildFile; fileRef = 7698844C9B0359256DD93140 /* carousel-14-freeflow-nodots.json */; };
 		036107E9AD234ED9BB5EEAAC /* UIKitTestViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92256EDB1A19444DA4496980 /* UIKitTestViewController.swift */; };
 		036107EA1A4B4ED9BB5EEAAC /* UIKitSlotDemoViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92256EDC2B5A1A4FDA4496981 /* UIKitSlotDemoViewController.swift */; };
 		4113027B2F33E757004B6254 /* BannerDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 411302792F33E757004B6254 /* BannerDetailView.swift */; };
@@ -230,6 +233,9 @@
 		BD1CC23F1B30F76E243BB053 /* carousel-09-image-background.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-09-image-background.json"; sourceTree = "<group>"; };
 		57949990AF8ED8601C5A8E33 /* carousel-10-edge-duplicate-ids.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-10-edge-duplicate-ids.json"; sourceTree = "<group>"; };
 		7EA06D3D5F1926C56C3B3DA7 /* carousel-11-edge-empty.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-11-edge-empty.json"; sourceTree = "<group>"; };
+		A4F674CBACD169F65C9DF24E /* carousel-12-tall-cards.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-12-tall-cards.json"; sourceTree = "<group>"; };
+		9481743F33BF81554D379377 /* carousel-13-tall-fullwidth.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-13-tall-fullwidth.json"; sourceTree = "<group>"; };
+		7698844C9B0359256DD93140 /* carousel-14-freeflow-nodots.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "carousel-14-freeflow-nodots.json"; sourceTree = "<group>"; };
 		101EC9E0C1884FBF8FFB4BF9 /* RootTabBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabBarController.swift; sourceTree = "<group>"; };
 		3D5EB2E9E800427CA5A8E66E /* test-172-video-fullscreen-openurl.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "test-172-video-fullscreen-openurl.json"; sourceTree = "<group>"; };
 		411302792F33E757004B6254 /* BannerDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BannerDetailView.swift; sourceTree = "<group>"; };
@@ -477,6 +483,9 @@
 				BD1CC23F1B30F76E243BB053 /* carousel-09-image-background.json */,
 				57949990AF8ED8601C5A8E33 /* carousel-10-edge-duplicate-ids.json */,
 				7EA06D3D5F1926C56C3B3DA7 /* carousel-11-edge-empty.json */,
+				A4F674CBACD169F65C9DF24E /* carousel-12-tall-cards.json */,
+				9481743F33BF81554D379377 /* carousel-13-tall-fullwidth.json */,
+				7698844C9B0359256DD93140 /* carousel-14-freeflow-nodots.json */,
 				41E6E7602F90F93E0004B077 /* test-177-html-inline-basic.json */,
 				41E6E7612F90F93E0004B077 /* test-178-html-with-javascript.json */,
 				41E6E7622F90F93E0004B077 /* test-179-html-transparent-bg.json */,
@@ -814,6 +823,9 @@
 				1F76356D9B16A2356F9BEFD2 /* carousel-09-image-background.json in Resources */,
 				2550F83A232226BFA0A6FC94 /* carousel-10-edge-duplicate-ids.json in Resources */,
 				6CF203617FE64B687E647A66 /* carousel-11-edge-empty.json in Resources */,
+				34368B224FAD90596CB6D4A7 /* carousel-12-tall-cards.json in Resources */,
+				393E9B83BBA5D25F451D8CDB /* carousel-13-tall-fullwidth.json in Resources */,
+				2BA08414114BC0DF7883BAF5 /* carousel-14-freeflow-nodots.json in Resources */,
 				41C5EB1F2F3B40460066BE34 /* banner-01-hero-summer-sale.json in Resources */,
 				41C5EB202F3B40460066BE34 /* banner-02-product-iphone.json in Resources */,
 				41C5EB212F3B40460066BE34 /* banner-03-announcement-update.json in Resources */,
