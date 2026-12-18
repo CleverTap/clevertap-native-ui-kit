@@ -39,6 +39,36 @@ class GalleryFlowLayoutTest {
         assertEquals(300.dp, slideMainAxisDp(Dimension.MATCH_PARENT, 300.dp))
     }
 
+    // --- SDK-6499: 100% free_flow slides are edge-to-edge (no spacing strip) ---
+
+    @Test
+    fun `100 percent width fills full carousel extent despite spacing`() {
+        // Hero slide: must be edge-to-edge, no spacing-sized gap at the edge.
+        val dim = Dimension.percent(100f)
+        assertEquals(300.dp, slideMainAxisDp(dim, 300.dp, spacing = 10.dp))
+    }
+
+    @Test
+    fun `sub-100 percent width still subtracts one inter-item gap`() {
+        // 50% => (300 - 10) * 0.5 = 145dp so two slides + the 10dp gap == 300dp.
+        val dim = Dimension.percent(50f)
+        assertEquals(145.dp, slideMainAxisDp(dim, 300.dp, spacing = 10.dp))
+    }
+
+    @Test
+    fun `two 50 percent slides plus spacing fit the carousel exactly`() {
+        val half = slideMainAxisDp(Dimension.percent(50f), 300.dp, spacing = 10.dp)!!
+        val spacing = 10.dp
+        assertEquals(300.dp, half + half + spacing)
+    }
+
+    @Test
+    fun `over-100 percent width stays oversized against full extent`() {
+        // 120% => 1.2 * 300 = 360dp (intentionally wider than the viewport).
+        val dim = Dimension.percent(120f)
+        assertEquals(360.dp, slideMainAxisDp(dim, 300.dp, spacing = 10.dp))
+    }
+
     @Test
     fun `wrap_content and fixed and null widths defer to applySizing`() {
         assertNull(slideMainAxisDp(Dimension.WRAP_CONTENT, 300.dp))
