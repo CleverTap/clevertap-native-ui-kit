@@ -240,26 +240,25 @@ class ActionAttributionExtrasTest {
         assertEquals(setOf("nd_lib_v_name", "nd_lib_v_code"), out.keys)
     }
 
-    // slideViewedExtras (FR8 per-slide impression payload)
+    // slideViewedExtras (FR8 per-slide impression payload) — built the SAME way element clicks
+    // are: spread the slide action's metadata, or fall back to id + index basics. The version
+    // stamp is NOT added here (the bridge adds it via sanitize, exactly like the clicked path).
 
     @Test
-    fun `slideViewedExtras carries wzrk_element_id and wzrk_index with the version stamp`() {
-        val out = ActionAttributionExtras.slideViewedExtras(elementId = "slide_2", index = 2)
+    fun `slideViewedExtras with no action falls back to wzrk_element_id and wzrk_index`() {
+        val out = ActionAttributionExtras.slideViewedExtras(action = null, elementId = "slide_2", index = 2)
 
         assertEquals("slide_2", out["wzrk_element_id"])
         assertEquals(2, out["wzrk_index"])
-        // Same ND SDK version stamp as the unit-level viewed-with-extras path.
-        assertEquals(BuildConfig.ND_LIB_VERSION_NAME, out["nd_lib_v_name"])
-        assertEquals(BuildConfig.ND_LIB_VERSION_CODE, out["nd_lib_v_code"])
-        assertEquals(
-            setOf("wzrk_element_id", "wzrk_index", "nd_lib_v_name", "nd_lib_v_code"),
-            out.keys
-        )
+        // Version stamp is added later by sanitize — the helper itself emits only the basics.
+        assertEquals(setOf("wzrk_element_id", "wzrk_index"), out.keys)
+        assertFalse(out.containsKey("nd_lib_v_name"))
+        assertFalse(out.containsKey("nd_lib_v_code"))
     }
 
     @Test
-    fun `slideViewedExtras types are Core-SDK-friendly scalars`() {
-        val out = ActionAttributionExtras.slideViewedExtras(elementId = "hero", index = 0)
+    fun `slideViewedExtras fallback types are Core-SDK-friendly scalars`() {
+        val out = ActionAttributionExtras.slideViewedExtras(action = null, elementId = "hero", index = 0)
 
         // wzrk_element_id must be a String, wzrk_index a 0-based Int (not a String/Long).
         assertTrue("wzrk_element_id should be a String", out["wzrk_element_id"] is String)
@@ -268,12 +267,41 @@ class ActionAttributionExtrasTest {
     }
 
     @Test
-    fun `slideViewedExtras is safe to wrap in a HashMap for the reflective call`() {
-        // Mirrors the bridge: HashMap<String, Any>(slideViewedExtras(...)).
-        val payload = HashMap<String, Any>(
-            ActionAttributionExtras.slideViewedExtras(elementId = "slide_9", index = 9)
+    fun `slideViewedExtras with an action spreads its BE-injected wzrk metadata like clicks`() {
+        // Settled slide carries an action whose metadata the BE injected with wzrk_* fields —
+        // mirrors how an element click is attributed. The helper must spread them verbatim and
+        // NOT fall back to id/index basics.
+        val action = Action.OpenUrl(
+            url = "https://example.com/slide",
+            openInBrowser = false,
+            customTabsEnabled = false,
+            metadata = mapOf(
+                "wzrk_element_id" to "promo_slide",
+                "wzrk_index" to "3",
+                "wzrk_c2a" to "Shop"
+            )
+        )
+        val out = ActionAttributionExtras.slideViewedExtras(action = action, elementId = "fallback_id", index = 99)
+
+        // Action-derived metadata wins — the fallback id/index are NOT used.
+        assertEquals("open_url", out["action_type"])
+        assertEquals("promo_slide", out["wzrk_element_id"])
+        assertEquals("3", out["wzrk_index"])
+        assertEquals("Shop", out["wzrk_c2a"])
+        // No version stamp yet (sanitize adds it on the bridge boundary).
+        assertFalse(out.containsKey("nd_lib_v_name"))
+    }
+
+    @Test
+    fun `slideViewedExtras sanitized for the bridge gains the version stamp`() {
+        // Mirrors the bridge: HashMap<String, Any>(sanitize(slideViewedExtras(...))).
+        val payload = ActionAttributionExtras.sanitize(
+            ActionAttributionExtras.slideViewedExtras(action = null, elementId = "slide_9", index = 9)
         )
         assertEquals("slide_9", payload["wzrk_element_id"])
         assertEquals(9, payload["wzrk_index"])
+        // sanitize stamps the ND SDK version, same as the clicked path.
+        assertEquals(BuildConfig.ND_LIB_VERSION_NAME, payload["nd_lib_v_name"])
+        assertEquals(BuildConfig.ND_LIB_VERSION_CODE, payload["nd_lib_v_code"])
     }
 }

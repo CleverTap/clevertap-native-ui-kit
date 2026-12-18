@@ -167,16 +167,31 @@ internal object ActionAttributionExtras {
     )
 
     /**
-     * Build the `additionalProperties` payload for a per-slide `Notification Viewed`
-     * (FR8). Carries the settled slide's attribution — `wzrk_element_id` (the gallery
-     * child id) and `wzrk_index` (0-based `Int`) — stamped with the same ND SDK version
-     * keys the unit-level viewed-with-extras uses. The Core SDK then enriches the event
-     * with the unit's own `wzrk_*` keys from its cached unit JSON.
+     * Build the per-slide `Notification Viewed` (FR8) attribution payload the SAME way element
+     * clicks build theirs — so a settled gallery slide is attributed exactly like a tapped
+     * element.
+     *
+     * - **Slide has an action** (e.g. the box node's `onClick`): spread it via [from], which
+     *   carries the BE-injected `wzrk_*` metadata (`wzrk_element_id`, `wzrk_index`, …) just like
+     *   the element-clicked path. The server's own enrichment of the seeded unit supplies the
+     *   root-level `wzrk_*` keys; we never hand-roll those.
+     * - **Slide has no action / produces no extras**: fall back to the basics so reporting can
+     *   still count per-slide impressions — `wzrk_element_id` = the slide node id,
+     *   `wzrk_index` = the settled 0-based index.
+     *
+     * The ND SDK version stamp (`nd_lib_v_name` / `nd_lib_v_code`) is NOT added here — the
+     * bridge applies it via [sanitize] on the way out, identical to the element-clicked path.
+     *
+     * @param action the settled slide's action (typically `node.actions["onClick"]`), or `null`
+     * @param elementId the settled gallery child id (fallback `wzrk_element_id`)
+     * @param index the settled 0-based slide index (fallback `wzrk_index`)
      */
-    fun slideViewedExtras(elementId: String, index: Int): Map<String, Any> = linkedMapOf(
-        KEY_WZRK_ELEMENT_ID to elementId,
-        KEY_WZRK_INDEX to index,
-        KEY_ND_LIB_VERSION_NAME to BuildConfig.ND_LIB_VERSION_NAME,
-        KEY_ND_LIB_VERSION_CODE to BuildConfig.ND_LIB_VERSION_CODE
-    )
+    fun slideViewedExtras(action: Action?, elementId: String, index: Int): Map<String, Any?> {
+        val fromAction = from(action)
+        if (fromAction.isNotEmpty()) return fromAction
+        return linkedMapOf(
+            KEY_WZRK_ELEMENT_ID to elementId,
+            KEY_WZRK_INDEX to index
+        )
+    }
 }

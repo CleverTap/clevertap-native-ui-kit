@@ -51,6 +51,7 @@ import com.clevertap.android.nativedisplay.evaluator.VariableEvaluator
 import com.clevertap.android.nativedisplay.handler.ActionHandler
 import com.clevertap.android.nativedisplay.internal.NDLogger
 import com.clevertap.android.nativedisplay.listener.NativeDisplayComponentListener
+import com.clevertap.android.nativedisplay.models.ActionTriggers
 import com.clevertap.android.nativedisplay.models.ArrowStyle
 import com.clevertap.android.nativedisplay.models.Dimension
 import com.clevertap.android.nativedisplay.models.DimensionUnit
@@ -209,7 +210,14 @@ private fun TrackSlideImpressions(
                 if (index in children.indices &&
                     ViewedSlidesTracker.markViewedIfNew(unitId, index)
                 ) {
-                    actionHandler.fireSlideViewed(index, children[index].id)
+                    // Pass the settled slide's node action (not just id/index) so the bridge
+                    // can build click-style attribution extras from its BE-injected metadata.
+                    val node = children[index]
+                    actionHandler.fireSlideViewed(
+                        index = index,
+                        elementId = node.id,
+                        action = node.actions?.get(ActionTriggers.ON_CLICK)
+                    )
                 }
             }
     }
