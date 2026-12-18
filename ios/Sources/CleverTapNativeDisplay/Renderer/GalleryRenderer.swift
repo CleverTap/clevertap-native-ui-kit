@@ -546,9 +546,13 @@ struct FlowGalleryView: View {
         leadingInset: CGFloat,
         mainExtent: CGFloat
     ) {
-        let scrolled = (leading[0] ?? leadingInset) < leadingInset - 1
-        let lastVisible = trailing[pageCount - 1].map { $0 <= mainExtent + 1 } ?? false
-        let atEnd = scrolled && lastVisible
+        let atEnd = flowGalleryAtEnd(
+            leading: leading,
+            trailing: trailing,
+            leadingInset: leadingInset,
+            mainExtent: mainExtent,
+            pageCount: pageCount
+        )
         updateCurrentPage(leadingInset: leadingInset, atEnd: atEnd)
         scheduleSnapIfNeeded(proxy: proxy, leadingInset: leadingInset, atEnd: atEnd)
     }
@@ -680,6 +684,35 @@ struct FlowGalleryView: View {
         let partial = n - floor(n)
         return partial > 0 ? itemMain * partial / 2 : 0
     }
+}
+
+/// Pure physical-end detection for flow galleries (free_flow / grid), extracted
+/// for unit testing (SDK-6496). `leading` / `trailing` are the *rendered* slides'
+/// leading / trailing edge positions in the scroll viewport's coordinate space
+/// (index → position); `mainExtent` is the viewport main-axis size.
+///
+/// The carousel is "at the physical end" iff:
+///  - it is scrolled: the MINIMUM of the rendered leading edges is past the inset.
+///    We use the min of all rendered slides, never `leading[0]`, because at the end
+///    of a peek carousel the LazyHStack/LazyVStack has recycled the early slides, so
+///    slide 0's offset is no longer reported — keying off it would default to "not
+///    scrolled" and the end would never be detected (the SDK-6496 regression: last
+///    dot never lights, autoscroll snaps back to the 2nd-last slide); AND
+///  - the last slide is fully visible: its TRAILING edge sits at/within the viewport
+///    main extent. Trailing (not leading) is required for per-slide-width free_flow,
+///    where the last slide's leading edge enters the viewport a full slide early.
+func flowGalleryAtEnd(
+    leading: [Int: CGFloat],
+    trailing: [Int: CGFloat],
+    leadingInset: CGFloat,
+    mainExtent: CGFloat,
+    pageCount: Int
+) -> Bool {
+    guard pageCount > 0 else { return false }
+    let minLeading = leading.values.min() ?? leadingInset
+    let scrolled = minLeading < leadingInset - 1
+    let lastVisible = trailing[pageCount - 1].map { $0 <= mainExtent + 1 } ?? false
+    return scrolled && lastVisible
 }
 
 /// Preference key carrying each slide's leading-edge offset (index → position).
