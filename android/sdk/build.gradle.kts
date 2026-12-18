@@ -12,7 +12,7 @@ plugins {
 // Android SDK version — owned independently of iOS. Bump here when cutting an
 // Android release; the value flows into the Maven coordinate, BuildConfig
 // fields (ND_LIB_VERSION_NAME / ND_LIB_VERSION_CODE), and AGP versionName.
-val libraryVersion = "1.0.0"
+val libraryVersion = "1.1.0"
 
 // Load credentials from local.properties for publishing (gitignored, dev-only).
 // CI should pass these as ORG_GRADLE_PROJECT_<key> env vars instead.

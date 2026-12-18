@@ -468,6 +468,34 @@ NativeDisplayViewController *vc = [[NativeDisplayViewController alloc]
 
 ---
 
+## Attribution Events
+
+On the attributed render path (the `unit:` initializers / slot-based integration),
+the SDK fires CleverTap system events automatically through the Core SDK:
+
+- **`Notification Viewed`** — once per unit impression (the whole carousel / card).
+- **`Notification Clicked`** — when an element with an `onClick` action is tapped,
+  attributed with the element id.
+
+### Per-slide impressions (gallery carousels)
+
+For `gallery` units, the SDK additionally fires a **`Notification Viewed` per slide**
+as each slide settles into view, so reporting can count which slides were seen:
+
+- Attributed with `wzrk_element_id` (the slide's node id) and `wzrk_index` (the
+  0-based slide index), alongside the unit's own `wzrk_*` enrichment.
+- De-duplicated per `(unit, slide)` per impression. Swiping back to an already-seen
+  slide does **not** re-fire; it re-fires when the unit leaves and re-enters screen.
+- Additive — the carousel-level `Notification Viewed` still fires once.
+
+> **Core SDK version requirement.** Per-slide impressions use the Core SDK's
+> element-viewed attribution method, available in **CleverTap Android Core SDK
+> 9.0.0+** and **iOS Core SDK 7.9.0+**. On older Core versions the per-slide event
+> is skipped gracefully (no crash) and the carousel-level `Notification Viewed`
+> still fires. Reporting must read `wzrk_index` to break impressions out per slide.
+
+---
+
 ## NativeDisplayUnit Properties
 
 | Property | Type | Description |

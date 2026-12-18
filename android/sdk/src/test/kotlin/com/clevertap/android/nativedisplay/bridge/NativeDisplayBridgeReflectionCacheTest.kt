@@ -97,6 +97,66 @@ class NativeDisplayBridgeReflectionCacheTest {
         )
     }
 
+    // --- element-viewed method probe (FR8 per-slide impression) ---
+
+    @Test
+    fun `element viewed method probe runs exactly once across multiple slide-viewed events`() {
+        assertFalse(
+            "elementViewedResolved should start false",
+            readBoolean("elementViewedResolved")
+        )
+        assertNull(
+            "elementViewedMethod should start null",
+            readMethod("elementViewedMethod")
+        )
+
+        // First slide-viewed event probes the class and caches the result. Core SDK 7.5.0 on
+        // the test classpath has no `pushDisplayUnitElementViewedEventForID`, so the resolved
+        // value is null — but the resolved flag flips to true.
+        bridge.pushSlideViewedEvent("unit-1", "slide-0", 0, mapOf("wzrk_element_id" to "slide-0"))
+
+        assertTrue(
+            "elementViewedResolved should be true after first probe",
+            readBoolean("elementViewedResolved")
+        )
+        assertNull(
+            "Core SDK 7.5.0 does not expose the element-viewed method",
+            readMethod("elementViewedMethod")
+        )
+
+        val sentinel = String::class.java.getMethod("length")
+        writeMethod("elementViewedMethod", sentinel)
+
+        repeat(3) {
+            bridge.pushSlideViewedEvent("unit-1", "slide-0", 0, mapOf("wzrk_element_id" to "slide-0"))
+        }
+
+        assertSame(
+            "Cached method must survive N subsequent slide-viewed events (no re-probe)",
+            sentinel,
+            readMethod("elementViewedMethod")
+        )
+    }
+
+    @Test
+    fun `slide-viewed with element-viewed method absent does NOT fall back to unit-level viewed`() {
+        // Core SDK 7.5.0 exposes neither the element-viewed nor the 2-arg viewed method. The
+        // slide-viewed path must probe ONLY the element-viewed resolver and skip entirely — it
+        // must NOT touch the unit-level viewed-with-extras resolver (which would be the first
+        // step toward a unit-level double-fire).
+        bridge.pushSlideViewedEvent("unit-1", "slide-0", 0, mapOf("wzrk_element_id" to "slide-0"))
+
+        assertTrue(
+            "slide-viewed must have probed the element-viewed resolver",
+            readBoolean("elementViewedResolved")
+        )
+        assertNull(readMethod("elementViewedMethod"))
+        assertFalse(
+            "slide-viewed must NOT engage the unit-level viewed resolver (no double-fire path)",
+            readBoolean("viewedWithExtrasResolved")
+        )
+    }
+
     // --- element-clicked method probe ---
 
     @Test
@@ -172,13 +232,16 @@ class NativeDisplayBridgeReflectionCacheTest {
     fun `reassigning cleverTapApi invalidates all reflection caches`() {
         bridge.pushClickedEvent("unit-1", mapOf("wzrk_btn_id" to "btn"))
         bridge.pushViewedEvent("unit-1")
+        bridge.pushSlideViewedEvent("unit-1", "slide-0", 0, mapOf("wzrk_element_id" to "slide-0"))
         assertTrue(readBoolean("elementClickedResolved"))
+        assertTrue(readBoolean("elementViewedResolved"))
         assertTrue(readBoolean("viewedWithExtrasResolved"))
         assertNotNull(readNullableBoolean("setDisplayUnitCacheAvailable"))
 
         // Stamp sentinels so we can prove they get cleared on reassignment.
         val sentinel = String::class.java.getMethod("length")
         writeMethod("elementClickedMethod", sentinel)
+        writeMethod("elementViewedMethod", sentinel)
         writeMethod("viewedWithExtrasMethod", sentinel)
         writeNullableBoolean("setDisplayUnitCacheAvailable", true)
 
@@ -191,6 +254,14 @@ class NativeDisplayBridgeReflectionCacheTest {
         assertNull(
             "elementClickedMethod should clear on reassignment",
             readMethod("elementClickedMethod")
+        )
+        assertFalse(
+            "elementViewedResolved should reset on reassignment",
+            readBoolean("elementViewedResolved")
+        )
+        assertNull(
+            "elementViewedMethod should clear on reassignment",
+            readMethod("elementViewedMethod")
         )
         assertFalse(
             "viewedWithExtrasResolved should reset on reassignment",
@@ -210,7 +281,9 @@ class NativeDisplayBridgeReflectionCacheTest {
     fun `clearing cleverTapApi to null invalidates all reflection caches`() {
         bridge.pushClickedEvent("unit-1", mapOf("wzrk_btn_id" to "btn"))
         bridge.pushViewedEvent("unit-1")
+        bridge.pushSlideViewedEvent("unit-1", "slide-0", 0, mapOf("wzrk_element_id" to "slide-0"))
         writeMethod("elementClickedMethod", String::class.java.getMethod("length"))
+        writeMethod("elementViewedMethod", String::class.java.getMethod("length"))
         writeMethod("viewedWithExtrasMethod", String::class.java.getMethod("length"))
         writeNullableBoolean("setDisplayUnitCacheAvailable", true)
 
@@ -218,6 +291,8 @@ class NativeDisplayBridgeReflectionCacheTest {
 
         assertFalse(readBoolean("elementClickedResolved"))
         assertNull(readMethod("elementClickedMethod"))
+        assertFalse(readBoolean("elementViewedResolved"))
+        assertNull(readMethod("elementViewedMethod"))
         assertFalse(readBoolean("viewedWithExtrasResolved"))
         assertNull(readMethod("viewedWithExtrasMethod"))
         assertNull(readNullableBoolean("setDisplayUnitCacheAvailable"))

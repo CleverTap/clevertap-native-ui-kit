@@ -170,6 +170,11 @@ public enum ArrangementStrategy: String, Codable, CaseIterable {
 
 /// Animation types for component entrance effects.
 /// Each component animates independently when it first appears.
+///
+/// Decoding is intentionally lenient: an unknown/invalid `type` value (for
+/// example a future value the backend added, like `"instant"`) must not fail
+/// the whole config decode. In that case we log a warning and fall back to
+/// `.none` ("no animation"). `Encodable`/`rawValue` output is unchanged.
 public enum AnimationType: String, Codable, CaseIterable {
     case none
     case fadeIn = "fade_in"
@@ -180,10 +185,33 @@ public enum AnimationType: String, Codable, CaseIterable {
     case scaleIn = "scale_in"
     case fadeScaleIn = "fade_scale_in"
     case fadeSlideIn = "fade_slide_in"
+
+    /// Safe fallback applied when the backend sends an unknown animation type.
+    public static let safeDefault: AnimationType = .none
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        if let value = AnimationType(rawValue: raw) {
+            self = value
+        } else {
+            NDLogger.w(
+                AnimationType.self,
+                "Unknown animation type '\(raw)'; falling back to '\(AnimationType.safeDefault.rawValue)'"
+            )
+            self = AnimationType.safeDefault
+        }
+    }
 }
 
 /// Easing functions for animations.
 /// Maps to SwiftUI's built-in Animation curves.
+///
+/// Decoding is intentionally lenient: an unknown/invalid easing value must not
+/// fail the whole config decode. In that case we log a warning and fall back to
+/// `.linear`. Note this differs from the ABSENT-key default (`.easeOut`, applied
+/// by `Animation`): "invalid value" → linear, "absent key" → ease_out, matching
+/// Android/Flutter. `Encodable`/`rawValue` output is unchanged.
 public enum Easing: String, Codable, CaseIterable {
     case linear
     case easeIn = "ease_in"
@@ -192,4 +220,23 @@ public enum Easing: String, Codable, CaseIterable {
     case easeInBack = "ease_in_back"
     case easeOutBack = "ease_out_back"
     case spring
+
+    /// Safe fallback applied when the backend sends an unknown/invalid easing
+    /// VALUE. Matches Android/Flutter (invalid → linear). The absent-key default
+    /// is separate and stays `.easeOut` (see `Animation.init(from:)`).
+    public static let safeDefault: Easing = .linear
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        if let value = Easing(rawValue: raw) {
+            self = value
+        } else {
+            NDLogger.w(
+                Easing.self,
+                "Unknown easing '\(raw)'; falling back to '\(Easing.safeDefault.rawValue)'"
+            )
+            self = Easing.safeDefault
+        }
+    }
 }
