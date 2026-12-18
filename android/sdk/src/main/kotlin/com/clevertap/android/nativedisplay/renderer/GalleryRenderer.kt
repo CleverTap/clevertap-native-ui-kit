@@ -838,13 +838,23 @@ internal fun slideMainAxisDp(dim: Dimension?, carouselMainAxis: Dp, spacing: Dp 
     dim == null -> null
     dim.special == SpecialDimension.MATCH_PARENT -> carouselMainAxis
     dim.special == SpecialDimension.WRAP_CONTENT -> null
-    // Percent resolves against the carousel content box LESS one inter-item gap, so
-    // e.g. two 50% slides plus the gap between them fit the carousel exactly instead
-    // of overflowing by `spacing`. (Container padding is already excluded upstream by
-    // applyPadding before BoxWithConstraints.) The spacing itself is added back by the
-    // LazyRow/LazyColumn `spacedBy(spacing)` arrangement.
+    // Percent < 100% resolves against the carousel content box LESS one inter-item
+    // gap, so e.g. two 50% slides plus the gap between them fit the carousel exactly
+    // instead of overflowing by `spacing`. (Container padding is already excluded
+    // upstream by applyPadding before BoxWithConstraints.) The spacing itself is added
+    // back by the LazyRow/LazyColumn `spacedBy(spacing)` arrangement.
+    //
+    // 100% (and above) must be true edge-to-edge: a hero slide fills the full carousel
+    // extent at rest with no spacing-sized strip (SDK-6499). Subtracting the gap only
+    // for narrower slides preserves the 2×50% exact fit. >100% stays oversized on
+    // purpose. The `spacedBy(spacing)` gap still sits between slides during scroll; at
+    // rest a 100% slide fills the viewport exactly.
     dim.unit == DimensionUnit.PERCENT ->
-        (carouselMainAxis - spacing).coerceAtLeast(0.dp) * (dim.value / 100f)
+        if (dim.value >= 100f) {
+            carouselMainAxis * (dim.value / 100f)
+        } else {
+            (carouselMainAxis - spacing).coerceAtLeast(0.dp) * (dim.value / 100f)
+        }
     else -> null // dp/px are definite in a scrollable list — leave to applySizing
 }
 

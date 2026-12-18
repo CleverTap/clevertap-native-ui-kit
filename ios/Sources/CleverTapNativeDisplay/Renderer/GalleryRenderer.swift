@@ -464,18 +464,27 @@ struct FlowGalleryView: View {
 
         switch kind {
         case .freeFlow:
-            // Per-slide % width resolution is KEPT. Resolve it against the carousel
-            // content box LESS one inter-item gap, so e.g. two 50% slides plus the
-            // gap between them fit exactly instead of overflowing by `spacing` (the
-            // LazyHStack/LazyVStack adds the gap back). free_flow only; grid forces
-            // its own extent below.
+            // Per-slide % width resolution is KEPT. A slide narrower than 100%
+            // resolves against the carousel content box LESS one inter-item gap,
+            // so e.g. two 50% slides plus the gap between them fit exactly instead
+            // of overflowing by `spacing` (the LazyHStack/LazyVStack adds the gap
+            // back). BUT a slide declaring a main-axis percent >= 100 must render
+            // edge-to-edge, so it resolves against the FULL extent — otherwise a
+            // ~`spacing`-wide strip shows at the edge (SDK-6499). free_flow only;
+            // grid forces its own extent below.
+            let slideMainDimension = isHorizontal ? child.layout?.width : child.layout?.height
+            let resolvedMainExtent = freeFlowSlideMainExtent(
+                slideMainDimension: slideMainDimension,
+                extent: isHorizontal ? containerSize.width : containerSize.height,
+                spacing: config.spacing
+            )
             RenderNode(
                 node: slideNode,
                 resolvedStyles: resolvedStyles,
                 evaluator: evaluator,
                 parentSize: CGSize(
-                    width: isHorizontal ? max(0, containerSize.width - config.spacing) : containerSize.width,
-                    height: isHorizontal ? containerSize.height : max(0, containerSize.height - config.spacing)
+                    width: isHorizontal ? resolvedMainExtent : containerSize.width,
+                    height: isHorizontal ? containerSize.height : resolvedMainExtent
                 ),
                 rootHeight: rootHeight,
                 actionHandler: actionHandler,
@@ -684,6 +693,33 @@ struct FlowGalleryView: View {
         let partial = n - floor(n)
         return partial > 0 ? itemMain * partial / 2 : 0
     }
+}
+
+/// Pure helper (SDK-6499): the main-axis parent extent that a `free_flow`
+/// slide's own `% width` (horizontal) / `% height` (vertical) resolves against.
+///
+/// Normally one inter-item gap is subtracted so two 50% slides plus the gap
+/// between them fit exactly across the viewport (the `LazyHStack`/`LazyVStack`
+/// adds the gap back). BUT a slide declaring a main-axis percent **>= 100** must
+/// render edge-to-edge, so it resolves against the FULL extent — subtracting the
+/// gap there leaves a ~`spacing`-wide strip at the edge (the SDK-6499 bug).
+///
+/// Non-percent main-axis dimensions (aspectRatio / dp / sp / px / special) keep
+/// the subtraction — we only change the subtract-vs-full decision for percents.
+/// Mirrors Android exactly: `value >= 100 => full`; `value < 100 => (extent - spacing) * value/100`
+/// (the `* value/100` is applied downstream by the child's `LayoutModifier`).
+func freeFlowSlideMainExtent(
+    slideMainDimension: Dimension?,
+    extent: CGFloat,
+    spacing: CGFloat
+) -> CGFloat {
+    if let dim = slideMainDimension,
+       dim.special == nil,
+       dim.unit == .percent,
+       dim.value >= 100 {
+        return extent
+    }
+    return max(0, extent - spacing)
 }
 
 /// Pure physical-end detection for flow galleries (free_flow / grid), extracted

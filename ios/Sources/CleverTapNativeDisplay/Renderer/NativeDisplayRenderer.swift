@@ -7,6 +7,24 @@ import AVFoundation
 import UIKit
 import ImageIO
 
+// MARK: - Font Symbolic Traits (SDK-6500)
+
+/// Pure, testable decision for which `UIFontDescriptor.SymbolicTraits` to request
+/// when combining bold + italic (SDK-6500). SwiftUI's `.italic()` / `.weight()`
+/// modifier chaining drops one of the two traits when combined, so fonts are built
+/// from a `UIFontDescriptor` whose symbolic traits are set TOGETHER using this.
+///
+/// - bold + italic -> `[.traitBold, .traitItalic]`
+/// - italic only   -> `[.traitItalic]`
+/// - bold only     -> `[.traitBold]`
+/// - neither       -> `[]`
+func fontSymbolicTraits(weightIsBoldish: Bool, isItalic: Bool) -> UIFontDescriptor.SymbolicTraits {
+    var traits: UIFontDescriptor.SymbolicTraits = []
+    if weightIsBoldish { traits.insert(.traitBold) }
+    if isItalic { traits.insert(.traitItalic) }
+    return traits
+}
+
 // MARK: - Environment Key for Parent Size
 
 /// Environment key for explicitly setting parent size (overrides GeometryReader)
@@ -1239,30 +1257,91 @@ struct RenderElement: View {
     /// 2. JSON fontFamily from server config — MEDIUM priority
     /// 3. Platform system font — LOWEST priority (fallback)
     private func resolveFont(family: String?, size: CGFloat, weight: Font.Weight, isItalic: Bool) -> Font {
-        // SDK-6500: apply `.italic()` BEFORE the weight, then assert the weight
-        // LAST. On iOS, `Font.italic()` applied *after* a weight modifier resets
-        // the weight back to regular, so a bold+italic text rendered as plain
-        // regular. Building italic first and re-asserting the weight afterwards
-        // makes bold AND italic compose (matching Android). Weight and italic are
-        // orthogonal traits, so re-asserting the weight preserves the italic.
+        // SDK-6500: bold + italic rendered as plain regular because SwiftUI's
+        // `.italic()` / `.weight()` modifier chaining is unreliable for combining
+        // the two traits (one resets the other) on both system and custom fonts.
+        // Fix: build the font from a UIFont + UIFontDescriptor whose symbolic
+        // traits (.traitBold / .traitItalic) are set TOGETHER, then wrap as
+        // `Font(uiFont)`, so bold AND italic always compose (matching Android,
+        // which parses the same JSON and renders it correctly).
 
-        // Layer 1: Client default (HIGHEST)
+        // Layer 1: Client default (HIGHEST) — a named family, built via UIFont.
         if let clientFamily = clientFontFamily {
-            let base = Font.custom(clientFamily, size: size)
-            return (isItalic ? base.italic() : base).weight(weight)
+            return Self.namedTraitFont(name: clientFamily, size: size, weight: weight, isItalic: isItalic)
         }
         // Layer 2: JSON fontFamily
         if let family = family {
             if let resolver = fontResolver {
+                // The client resolver returns a fully-composed SwiftUI `Font`
+                // (e.g. via google_fonts) with its own weight already applied; we
+                // cannot reach a UIFont to set combined traits, so italic stays a
+                // best-effort modifier here. This is the client's own font system.
                 let base = resolver(family, size, weight)
                 return (isItalic ? base.italic() : base).weight(weight)
             }
-            let base = Font.custom(family, size: size)
-            return (isItalic ? base.italic() : base).weight(weight)
+            return Self.namedTraitFont(name: family, size: size, weight: weight, isItalic: isItalic)
         }
-        // Layer 3: System default
-        let base = Font.system(size: size)
-        return (isItalic ? base.italic() : base).weight(weight)
+        // Layer 3: System default — built via UIFont.systemFont(weight:).
+        return Self.systemTraitFont(size: size, weight: weight, isItalic: isItalic)
+    }
+
+    /// System-font path for SDK-6500. Bold is carried by `systemFont(ofSize:weight:)`
+    /// (more reliable than a `.traitBold` descriptor for the system face); italic is
+    /// added by unioning `.traitItalic` into the descriptor's symbolic traits and
+    /// rebuilding. Both combine so bold+italic renders correctly.
+    static func systemTraitFont(size: CGFloat, weight: Font.Weight, isItalic: Bool) -> Font {
+        let base = UIFont.systemFont(ofSize: size, weight: uiFontWeight(from: weight))
+        guard isItalic else { return Font(base) }
+        let combined = base.fontDescriptor.symbolicTraits.union(.traitItalic)
+        if let descriptor = base.fontDescriptor.withSymbolicTraits(combined) {
+            return Font(UIFont(descriptor: descriptor, size: size))
+        }
+        return Font(base)
+    }
+
+    /// Named/custom-font path for SDK-6500 (client family or JSON `fontFamily`
+    /// without a resolver). Starts from `UIFont(name:size:)` (falls back to the
+    /// system font at the requested weight when the name is unknown), then applies
+    /// `.traitBold` (when the weight is semibold+) and/or `.traitItalic` TOGETHER
+    /// via `withSymbolicTraits`, rebuilding the font so both traits compose.
+    static func namedTraitFont(name: String, size: CGFloat, weight: Font.Weight, isItalic: Bool) -> Font {
+        let base = UIFont(name: name, size: size)
+            ?? UIFont.systemFont(ofSize: size, weight: uiFontWeight(from: weight))
+        let traits = fontSymbolicTraits(
+            weightIsBoldish: weightIsBoldish(weight),
+            isItalic: isItalic
+        )
+        guard !traits.isEmpty else { return Font(base) }
+        let combined = base.fontDescriptor.symbolicTraits.union(traits)
+        if let descriptor = base.fontDescriptor.withSymbolicTraits(combined) {
+            return Font(UIFont(descriptor: descriptor, size: size))
+        }
+        return Font(base)
+    }
+
+    /// Maps a SwiftUI `Font.Weight` to the nearest UIKit `UIFont.Weight` for the
+    /// system-font path. `resolveFontWeight` only ever yields light/regular/medium/
+    /// bold, but the full ladder is mapped for completeness; unknown values default
+    /// to `.regular`.
+    static func uiFontWeight(from weight: Font.Weight) -> UIFont.Weight {
+        switch weight {
+        case .ultraLight: return .ultraLight
+        case .thin:       return .thin
+        case .light:      return .light
+        case .regular:    return .regular
+        case .medium:     return .medium
+        case .semibold:   return .semibold
+        case .bold:       return .bold
+        case .heavy:      return .heavy
+        case .black:      return .black
+        default:          return .regular
+        }
+    }
+
+    /// Whether a weight is "boldish" (semibold or heavier) and therefore needs the
+    /// `.traitBold` symbolic trait on the named/custom-font path.
+    static func weightIsBoldish(_ weight: Font.Weight) -> Bool {
+        uiFontWeight(from: weight).rawValue >= UIFont.Weight.semibold.rawValue
     }
 
     private func resolveFontWeight(_ weight: FontWeight?) -> Font.Weight {
