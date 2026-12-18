@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +37,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,6 +127,47 @@ internal fun RenderGallery(
 }
 
 /**
+ * Remember a gallery's [LazyListState] keyed to the identity of the unit it
+ * belongs to (SDK-6497).
+ *
+ * `rememberLazyListState()` (which is just `rememberSaveable(saver = ...)` with no
+ * input key) persists its state across recompositions AND across whatever config
+ * is next composed at the same slot position. When a slot refreshes with a NEW
+ * display unit (e.g. carousel-01 → carousel-02), Compose reuses the old scroll
+ * position, so the new carousel opens already scrolled to the previous slide
+ * instead of its `initialPage`. iOS resets per unit; this matches that.
+ *
+ * Fix: tie the remembered state to a value-based identity of the gallery —
+ * the gallery node id plus the ordered slide keys (the child ids) plus the
+ * initial page. A DIFFERENT unit changes those inputs, so a fresh state is
+ * created and scroll resets to `initialPage`. The SAME unit recomposing (and a
+ * config change such as rotation, since this is still `rememberSaveable`) keeps
+ * identical inputs, so the scroll position is preserved. `slideKeys` is the same
+ * value already fed to the list's item keys, so it tracks the children exactly.
+ *
+ * Uses only signature-stable APIs (`rememberSaveable`, `LazyListState.Saver`,
+ * the `LazyListState(index, offset)` constructor) — ABI-safe across
+ * compose-foundation 1.5+, consistent with the rest of this file.
+ */
+@Composable
+private fun rememberGalleryListState(
+    container: NativeDisplayContainer,
+    slideKeys: List<String>,
+    initialPage: Int,
+): LazyListState =
+    rememberSaveable(
+        container.id,
+        slideKeys,
+        initialPage,
+        saver = LazyListState.Saver,
+    ) {
+        LazyListState(
+            firstVisibleItemIndex = initialPage,
+            firstVisibleItemScrollOffset = 0,
+        )
+    }
+
+/**
  * Mode 1: Snapping Gallery
  * - Full-size items with snap behavior
  * - Peek shows partial adjacent items via contentPadding
@@ -161,7 +202,7 @@ internal fun RenderSnappingGallery(
     val pageCount = container.children.size
     val slideKeys = remember(container.children) { collisionSafeSlideKeys(container.children) }
     val initialPage = config.initialPage.coerceIn(0, maxOf(0, pageCount - 1))
-    val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
+    val lazyListState = rememberGalleryListState(container, slideKeys, initialPage)
     val scope = rememberCoroutineScope()
 
     // "Current page" is the item whose extent covers the viewport center. With
@@ -374,7 +415,7 @@ internal fun RenderFreeFlowGallery(
     val pageCount = container.children.size
     val slideKeys = remember(container.children) { collisionSafeSlideKeys(container.children) }
     val initialPage = config.initialPage.coerceIn(0, maxOf(0, pageCount - 1))
-    val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
+    val lazyListState = rememberGalleryListState(container, slideKeys, initialPage)
     val snapToViewport = config.isFlowSnapEnabled()
 
     // W7 parity: in a peek carousel ~2.5 slides are visible, so the viewport
@@ -512,7 +553,7 @@ internal fun RenderFreeFlowGridGallery(
     val pageCount = container.children.size
     val slideKeys = remember(container.children) { collisionSafeSlideKeys(container.children) }
     val initialPage = config.initialPage.coerceIn(0, maxOf(0, pageCount - 1))
-    val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
+    val lazyListState = rememberGalleryListState(container, slideKeys, initialPage)
     val snapToViewport = config.isFlowSnapEnabled()
 
     // W7 parity: drive the dots / arrows from the LEADING (first-visible) slide
@@ -1054,7 +1095,17 @@ internal fun RenderGalleryIndicators(
 
     val arrangement = Arrangement.spacedBy(indicatorStyle.spacing.dp)
 
-    if (config.orientation == Orientation.HORIZONTAL) {
+    // SDK-6498: the dot-strip layout follows the indicator POSITION, not the
+    // gallery's scroll axis. A strip pinned to a side (LEFT/RIGHT) stacks as a
+    // vertical column; otherwise (TOP/BOTTOM — the default) it is a horizontal
+    // row. Previously this was tied to `config.orientation`, so a VERTICAL
+    // carousel rendered a vertical column of dots centered over the slide content.
+    // Horizontal carousels already defaulted to a bottom-center row (matching iOS)
+    // and are unaffected: their default/TOP/BOTTOM positions still resolve to a row.
+    val position = indicatorStyle.position
+    val asRow = position != IndicatorPosition.LEFT && position != IndicatorPosition.RIGHT
+
+    if (asRow) {
         Row(
             modifier = modifier.padding(16.dp),
             horizontalArrangement = arrangement
