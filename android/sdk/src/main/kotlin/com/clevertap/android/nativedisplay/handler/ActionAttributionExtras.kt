@@ -50,6 +50,13 @@ internal object ActionAttributionExtras {
     private const val KEY_ND_LIB_VERSION_NAME = "nd_lib_v_name"
     private const val KEY_ND_LIB_VERSION_CODE = "nd_lib_v_code"
 
+    // Per-slide impression attribution (FR8). Mirrors the element-clicked path,
+    // which attributes a tapped element via `wzrk_element_id` in additionalProperties.
+    // `wzrk_index` carries the 0-based settled slide index so reporting can count
+    // per-slide impressions off `Notification Viewed`.
+    internal const val KEY_WZRK_ELEMENT_ID = "wzrk_element_id"
+    internal const val KEY_WZRK_INDEX = "wzrk_index"
+
     fun from(action: Action?): Map<String, Any?> {
         val out = linkedMapOf<String, Any?>()
         if (action != null) appendAction(action, out)
@@ -155,6 +162,20 @@ internal object ActionAttributionExtras {
      * inside [sanitize] alongside the action-derived extras.
      */
     fun versionStamp(): Map<String, Any> = linkedMapOf(
+        KEY_ND_LIB_VERSION_NAME to BuildConfig.ND_LIB_VERSION_NAME,
+        KEY_ND_LIB_VERSION_CODE to BuildConfig.ND_LIB_VERSION_CODE
+    )
+
+    /**
+     * Build the `additionalProperties` payload for a per-slide `Notification Viewed`
+     * (FR8). Carries the settled slide's attribution — `wzrk_element_id` (the gallery
+     * child id) and `wzrk_index` (0-based `Int`) — stamped with the same ND SDK version
+     * keys the unit-level viewed-with-extras uses. The Core SDK then enriches the event
+     * with the unit's own `wzrk_*` keys from its cached unit JSON.
+     */
+    fun slideViewedExtras(elementId: String, index: Int): Map<String, Any> = linkedMapOf(
+        KEY_WZRK_ELEMENT_ID to elementId,
+        KEY_WZRK_INDEX to index,
         KEY_ND_LIB_VERSION_NAME to BuildConfig.ND_LIB_VERSION_NAME,
         KEY_ND_LIB_VERSION_CODE to BuildConfig.ND_LIB_VERSION_CODE
     )

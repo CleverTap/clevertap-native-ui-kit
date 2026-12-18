@@ -56,6 +56,7 @@ class ActionHandlerSystemEventTest {
         val trackEvents = mutableListOf<Pair<String, Map<String, Any?>?>>()
         val viewed = mutableListOf<String>()
         val clicked = mutableListOf<String>()
+        val slideViewed = mutableListOf<Triple<String, Int, String>>()
 
         override fun onTrackEvent(eventName: String, properties: Map<String, Any?>?) {
             trackEvents.add(eventName to properties)
@@ -65,6 +66,9 @@ class ActionHandlerSystemEventTest {
         override fun onActionError(action: Action, error: Throwable) = Unit
         override fun onDisplayUnitViewed(unitId: String) { viewed.add(unitId) }
         override fun onDisplayUnitClicked(unitId: String) { clicked.add(unitId) }
+        override fun onDisplaySlideViewed(unitId: String, index: Int, elementId: String) {
+            slideViewed.add(Triple(unitId, index, elementId))
+        }
     }
 
     /** Counting bridge stand-in for `bridge.pushViewedEvent(unitId)` (no extras). */
@@ -274,6 +278,79 @@ class ActionHandlerSystemEventTest {
         handler.fireSystemEvent("Notification Viewed")
 
         assertEquals(listOf("wzrk-abc-123"), viewedPusher.invocations)
+    }
+
+    // -- FR8: per-slide impressions via fireSlideViewed --
+
+    /** Counting stand-in for `bridge.pushSlideViewedEvent(unitId, elementId, index)`. */
+    private class SlideViewedPushCounter {
+        val invocations = mutableListOf<Triple<String, String, Int>>()
+        val fn: (String, String, Int) -> Unit = { id, elementId, index ->
+            invocations.add(Triple(id, elementId, index))
+        }
+    }
+
+    @Test
+    fun `fireSlideViewed notifies listener and bridge with the slide attribution`() = runTest {
+        val listener = FakeListener()
+        val slidePusher = SlideViewedPushCounter()
+        val handler = ActionHandler(
+            context = context,
+            unitId = "unit-1",
+            pushSlideViewedEvent = slidePusher.fn,
+        ).apply { this.listener = listener }
+
+        handler.fireSlideViewed(index = 2, elementId = "slide_2")
+
+        assertEquals(listOf(Triple("unit-1", 2, "slide_2")), listener.slideViewed)
+        assertEquals(listOf(Triple("unit-1", "slide_2", 2)), slidePusher.invocations)
+    }
+
+    @Test
+    fun `fireSlideViewed fires bridge even when no client listener is attached`() = runTest {
+        val slidePusher = SlideViewedPushCounter()
+        val handler = ActionHandler(
+            context = context,
+            unitId = "unit-1",
+            pushSlideViewedEvent = slidePusher.fn,
+        )
+
+        handler.fireSlideViewed(index = 0, elementId = "slide_0")
+
+        assertEquals(listOf(Triple("unit-1", "slide_0", 0)), slidePusher.invocations)
+    }
+
+    @Test
+    fun `fireSlideViewed is a no-op when unitId is null`() = runTest {
+        val listener = FakeListener()
+        val slidePusher = SlideViewedPushCounter()
+        val handler = ActionHandler(
+            context = context,
+            unitId = null,
+            pushSlideViewedEvent = slidePusher.fn,
+        ).apply { this.listener = listener }
+
+        handler.fireSlideViewed(index = 1, elementId = "slide_1")
+
+        assertTrue(listener.slideViewed.isEmpty())
+        assertTrue(slidePusher.invocations.isEmpty())
+    }
+
+    @Test
+    fun `fireSlideViewed does not deduplicate - cadence is owned by the caller`() = runTest {
+        val slidePusher = SlideViewedPushCounter()
+        val handler = ActionHandler(
+            context = context,
+            unitId = "unit-1",
+            pushSlideViewedEvent = slidePusher.fn,
+        )
+
+        // Two raw calls for the same slide => two deliveries (the renderer, not the
+        // handler, gates with ViewedSlidesTracker).
+        handler.fireSlideViewed(index = 0, elementId = "slide_0")
+        handler.fireSlideViewed(index = 0, elementId = "slide_0")
+
+        assertEquals(2, slidePusher.invocations.size)
     }
 
     @Test

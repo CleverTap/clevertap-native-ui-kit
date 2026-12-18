@@ -114,6 +114,27 @@ interface NativeDisplayActionListener {
     fun onDisplayUnitViewed(unitId: String) {}
 
     /**
+     * Called when an individual gallery slide becomes the settled current slide and is
+     * impressed for the first time in this unit impression (FR8 per-slide impression).
+     *
+     * This fires in addition to [onDisplayUnitViewed] (which still fires once for the
+     * overall carousel impression). It is deduped per `(unitId, index)` per impression:
+     * the first slide on display and each subsequent slide as it settles fire exactly
+     * once; swiping back to an already-seen slide does not re-fire.
+     *
+     * **Do NOT call `pushDisplayUnitViewedEventForID` here** — the SDK already fires the
+     * attribution event (viewed-with-extras carrying `wzrk_index`) automatically. This
+     * callback is a notification only, for custom analytics or UI updates.
+     *
+     * Default implementation is a no-op — existing implementors do not need to override.
+     *
+     * @param unitId The ID of the display unit the slide belongs to
+     * @param index The 0-based index of the settled slide
+     * @param elementId The id of the settled gallery child (slide)
+     */
+    fun onDisplaySlideViewed(unitId: String, index: Int, elementId: String) {}
+
+    /**
      * Called when a Native Display unit has been clicked.
      *
      * **Do NOT call `pushDisplayUnitClickedEventForID` here** — the SDK already fires

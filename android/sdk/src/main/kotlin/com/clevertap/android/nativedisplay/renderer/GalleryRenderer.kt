@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -42,8 +43,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.clevertap.android.nativedisplay.bridge.ViewedSlidesTracker
 import com.clevertap.android.nativedisplay.evaluator.VariableEvaluator
 import com.clevertap.android.nativedisplay.handler.ActionHandler
 import com.clevertap.android.nativedisplay.internal.NDLogger
@@ -168,6 +171,59 @@ private fun rememberGalleryListState(
     }
 
 /**
+ * Fires a per-slide impression (`Notification Viewed` carrying `wzrk_index`) once per
+ * `(unitId, slideIndex)` per unit impression (FR8). Gallery-only — additive to the
+ * unit-level impression fired by `TrackNotificationViewed`.
+ *
+ * Trigger: a slide is impressed when it becomes the **settled** current slide. We observe
+ * [LazyListState.isScrollInProgress] and, on each settle (scroll stops / fling decay
+ * complete), read the mode's own [currentPage] (viewport-center for snapping, leading-edge
+ * for flow) and fire for that index. `snapshotFlow` emits its initial value, so the first
+ * slide on initial display (no scroll yet) is impressed too. Every mid-scroll index the
+ * carousel merely passes through is NOT impressed.
+ *
+ * Dedup: gated by [ViewedSlidesTracker.markViewedIfNew] — swiping back to an already-seen
+ * slide does not re-fire. On real unit exit (NOT an Activity configuration change) the unit's
+ * slide keys are cleared, so a scrolled-out-and-back carousel re-fires as a fresh impression
+ * — mirroring `TrackNotificationViewed` / [com.clevertap.android.nativedisplay.bridge.ViewedUnitsTracker].
+ *
+ * No-op when there is no [ActionHandler] or no `unitId` (preview / raw-JSON paths with no
+ * attribution wired).
+ */
+@Composable
+private fun TrackSlideImpressions(
+    actionHandler: ActionHandler?,
+    children: List<NativeDisplayNode>,
+    lazyListState: LazyListState,
+    currentPage: () -> Int,
+) {
+    val unitId = actionHandler?.unitId ?: return
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+
+    LaunchedEffect(unitId, children) {
+        snapshotFlow { lazyListState.isScrollInProgress }
+            .filter { scrolling -> !scrolling }
+            .collect {
+                val index = currentPage()
+                if (index in children.indices &&
+                    ViewedSlidesTracker.markViewedIfNew(unitId, index)
+                ) {
+                    actionHandler.fireSlideViewed(index, children[index].id)
+                }
+            }
+    }
+
+    DisposableEffect(unitId) {
+        onDispose {
+            if (activity?.isChangingConfigurations != true) {
+                ViewedSlidesTracker.remove(unitId)
+            }
+        }
+    }
+}
+
+/**
  * Mode 1: Snapping Gallery
  * - Full-size items with snap behavior
  * - Peek shows partial adjacent items via contentPadding
@@ -212,6 +268,14 @@ internal fun RenderSnappingGallery(
     val currentPage by remember(lazyListState) {
         derivedStateOf { lazyListState.currentPageByViewportCenter() }
     }
+
+    // FR8: per-slide impressions (additive to the unit-level Notification Viewed).
+    TrackSlideImpressions(
+        actionHandler = actionHandler,
+        children = container.children,
+        lazyListState = lazyListState,
+        currentPage = { currentPage },
+    )
 
     // Manual snap-to-nearest-item after fling settles. We DON'T use
     // `rememberSnapFlingBehavior` because its return type was widened from
@@ -437,6 +501,14 @@ internal fun RenderFreeFlowGallery(
         }
     }
 
+    // FR8: per-slide impressions (additive to the unit-level Notification Viewed).
+    TrackSlideImpressions(
+        actionHandler = actionHandler,
+        children = container.children,
+        lazyListState = lazyListState,
+        currentPage = { currentPage },
+    )
+
     BoxWithConstraints(modifier = modifier) {
         val carouselWidth = this.maxWidth
         val carouselHeight = this.maxHeight
@@ -573,6 +645,14 @@ internal fun RenderFreeFlowGridGallery(
             }
         }
     }
+
+    // FR8: per-slide impressions (additive to the unit-level Notification Viewed).
+    TrackSlideImpressions(
+        actionHandler = actionHandler,
+        children = container.children,
+        lazyListState = lazyListState,
+        currentPage = { currentPage },
+    )
 
     BoxWithConstraints(modifier = modifier) {
         val containerWidth = this.maxWidth
