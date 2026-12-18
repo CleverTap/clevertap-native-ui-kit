@@ -167,16 +167,50 @@ internal object ActionAttributionExtras {
     )
 
     /**
-     * Build the `additionalProperties` payload for a per-slide `Notification Viewed`
-     * (FR8). Carries the settled slide's attribution — `wzrk_element_id` (the gallery
-     * child id) and `wzrk_index` (0-based `Int`) — stamped with the same ND SDK version
-     * keys the unit-level viewed-with-extras uses. The Core SDK then enriches the event
-     * with the unit's own `wzrk_*` keys from its cached unit JSON.
+     * Build the per-slide `Notification Viewed` (FR8) attribution payload. An impression carries
+     * ONLY the slide's `wzrk_*` METADATA — never the CLICK mechanics ([from] emits `action_type`,
+     * `action_url`, `action_open_in_browser`, `action_key`, `action_value`, …). Those describe how
+     * a tap behaves and have no meaning on a view, so this path deliberately does NOT call [from].
+     *
+     * - **Slide action carries a metadata map** (the BE-injected `wzrk_*` fields — `wzrk_element_id`,
+     *   `wzrk_index`, `wzrk_act`, `wzrk_data`, …): spread ONLY that raw metadata. Then gap-fill the
+     *   impression basics reporting needs — `wzrk_element_id` = the slide node id and
+     *   `wzrk_index` = the settled 0-based index — only if the metadata didn't already carry them.
+     * - **No action / action has no metadata map**: fall back to the basics so reporting can still
+     *   count per-slide impressions — `wzrk_element_id` = the slide node id,
+     *   `wzrk_index` = the settled 0-based index.
+     *
+     * The ND SDK version stamp (`nd_lib_v_name` / `nd_lib_v_code`) is NOT added here — the
+     * bridge applies it via [sanitize] on the way out, identical to the element-clicked path.
+     *
+     * @param action the settled slide's action (typically `node.actions["onClick"]`), or `null`
+     * @param elementId the settled gallery child id (fallback / gap-fill `wzrk_element_id`)
+     * @param index the settled 0-based slide index (fallback / gap-fill `wzrk_index`)
      */
-    fun slideViewedExtras(elementId: String, index: Int): Map<String, Any> = linkedMapOf(
-        KEY_WZRK_ELEMENT_ID to elementId,
-        KEY_WZRK_INDEX to index,
-        KEY_ND_LIB_VERSION_NAME to BuildConfig.ND_LIB_VERSION_NAME,
-        KEY_ND_LIB_VERSION_CODE to BuildConfig.ND_LIB_VERSION_CODE
-    )
+    fun slideViewedExtras(action: Action?, elementId: String, index: Int): Map<String, Any?> {
+        val metadata = action?.metadataOrNull()
+        if (!metadata.isNullOrEmpty()) {
+            // Spread ONLY the BE-injected wzrk_* metadata — not the action_* click mechanics.
+            val out = linkedMapOf<String, Any?>()
+            for ((k, v) in metadata) out[k] = v
+            // Gap-fill the impression keys if the metadata didn't carry them.
+            if (KEY_WZRK_ELEMENT_ID !in out) out[KEY_WZRK_ELEMENT_ID] = elementId
+            if (KEY_WZRK_INDEX !in out) out[KEY_WZRK_INDEX] = index
+            return out
+        }
+        return linkedMapOf(
+            KEY_WZRK_ELEMENT_ID to elementId,
+            KEY_WZRK_INDEX to index
+        )
+    }
+
+    /**
+     * The action's BE-injected `metadata` map, or `null` for actions that have no metadata field.
+     * Only [Action.OpenUrl] and [Action.CustomAction] expose a `metadata` map on the model.
+     */
+    private fun Action.metadataOrNull(): Map<String, String>? = when (this) {
+        is Action.OpenUrl -> metadata
+        is Action.CustomAction -> metadata
+        else -> null
+    }
 }

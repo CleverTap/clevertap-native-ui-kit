@@ -177,7 +177,11 @@ struct SnappingGalleryView: View {
     /// child's own id as the slide attribution id.
     private func fireSlideViewedIfNeeded(_ index: Int) {
         guard index >= 0, index < container.children.count else { return }
-        actionHandler?.fireSlideViewed(elementId: container.children[index].id, index: index)
+        let child = container.children[index]
+        // Pass the slide's own onClick action down so its BE-injected wzrk_*
+        // metadata rides the per-slide view event (mirrors the click path).
+        let action = child.actions?[ActionTriggers.onClick]
+        actionHandler?.fireSlideViewed(action: action, elementId: child.id, index: index)
     }
 
     /// Surfaces duplicate sibling ids (a data issue) once when the gallery
@@ -613,7 +617,11 @@ struct FlowGalleryView: View {
     /// child's own id as the slide attribution id.
     private func fireSlideViewedIfNeeded(_ index: Int) {
         guard index >= 0, index < children.count else { return }
-        actionHandler?.fireSlideViewed(elementId: children[index].id, index: index)
+        let child = children[index]
+        // Pass the slide's own onClick action down so its BE-injected wzrk_*
+        // metadata rides the per-slide view event (mirrors the click path).
+        let action = child.actions?[ActionTriggers.onClick]
+        actionHandler?.fireSlideViewed(action: action, elementId: child.id, index: index)
     }
 
     /// Snap-to-viewport settle (opt-in via `snapBehavior` ∈ {start, end}, D2).

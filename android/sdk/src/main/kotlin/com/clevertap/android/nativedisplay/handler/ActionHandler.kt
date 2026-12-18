@@ -60,7 +60,7 @@ internal class ActionHandler(
     internal val unitId: String? = null,
     private val pushViewedEvent: (String) -> Unit = DEFAULT_PUSH_VIEWED,
     private val pushClickedEvent: (String, Map<String, Any?>?) -> Unit = DEFAULT_PUSH_CLICKED,
-    private val pushSlideViewedEvent: (String, String, Int) -> Unit = DEFAULT_PUSH_SLIDE_VIEWED,
+    private val pushSlideViewedEvent: (String, String, Int, Map<String, Any?>?) -> Unit = DEFAULT_PUSH_SLIDE_VIEWED,
 ) {
 
     /** Client's callback interface for handling actions. Rebound by the renderer on recomposition. */
@@ -94,13 +94,15 @@ internal class ActionHandler(
         }
 
         /**
-         * Default per-slide viewed forwarder (FR8) — invokes the bridge's viewed-with-extras
-         * path with the slide attribution. No-op when Core SDK is absent / too old, same
-         * graceful-degradation guarantee as the other forwarders.
+         * Default per-slide viewed forwarder (FR8) — invokes the bridge's element-viewed path
+         * with the settled slide's attribution extras. No-op when Core SDK is absent / too old
+         * (the element-viewed method is Core SDK 9.0.0+), same graceful-degradation guarantee as
+         * the other forwarders.
          */
-        private val DEFAULT_PUSH_SLIDE_VIEWED: (String, String, Int) -> Unit = { unitId, elementId, index ->
-            NativeDisplayBridge.getInstance()?.pushSlideViewedEvent(unitId, elementId, index)
-        }
+        private val DEFAULT_PUSH_SLIDE_VIEWED: (String, String, Int, Map<String, Any?>?) -> Unit =
+            { unitId, elementId, index, extras ->
+                NativeDisplayBridge.getInstance()?.pushSlideViewedEvent(unitId, elementId, index, extras)
+            }
     }
 
     /**
@@ -309,16 +311,24 @@ internal class ActionHandler(
      * display unit); otherwise it is a no-op, mirroring the attribution gating in
      * [fireSystemEvent].
      *
+     * Attribution extras are built the SAME way element clicks are — via
+     * [ActionAttributionExtras.slideViewedExtras], which spreads the slide [action]'s BE-injected
+     * `wzrk_*` metadata (or falls back to `wzrk_element_id` / `wzrk_index`). The bridge stamps the
+     * ND SDK version via `sanitize` on the way out, exactly like the clicked path.
+     *
      * @param index The 0-based index of the settled slide
      * @param elementId The id of the settled gallery child (slide)
+     * @param action The settled slide node's action (typically `onClick`), or `null` when the
+     *        slide carries no action — the attribution then falls back to id + index basics
      */
-    fun fireSlideViewed(index: Int, elementId: String) {
+    fun fireSlideViewed(index: Int, elementId: String, action: Action? = null) {
         val id = unitId ?: return
         coroutineScope.launch {
             try {
                 NDLogger.d(TAG, "Firing slide viewed: unit=$id, index=$index, elementId=$elementId")
                 listener?.onDisplaySlideViewed(id, index, elementId)
-                pushSlideViewedEvent(id, elementId, index)
+                val extras = ActionAttributionExtras.slideViewedExtras(action, elementId, index)
+                pushSlideViewedEvent(id, elementId, index, extras)
             } catch (e: Exception) {
                 NDLogger.e(TAG, "Error firing slide viewed for index: $index", e)
             }

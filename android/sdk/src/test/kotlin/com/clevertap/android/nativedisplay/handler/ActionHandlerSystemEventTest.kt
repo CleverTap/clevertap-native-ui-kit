@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -282,11 +283,13 @@ class ActionHandlerSystemEventTest {
 
     // -- FR8: per-slide impressions via fireSlideViewed --
 
-    /** Counting stand-in for `bridge.pushSlideViewedEvent(unitId, elementId, index)`. */
+    /** Counting stand-in for `bridge.pushSlideViewedEvent(unitId, elementId, index, extras)`. */
     private class SlideViewedPushCounter {
         val invocations = mutableListOf<Triple<String, String, Int>>()
-        val fn: (String, String, Int) -> Unit = { id, elementId, index ->
+        val extras = mutableListOf<Map<String, Any?>?>()
+        val fn: (String, String, Int, Map<String, Any?>?) -> Unit = { id, elementId, index, extra ->
             invocations.add(Triple(id, elementId, index))
+            extras.add(extra)
         }
     }
 
@@ -351,6 +354,53 @@ class ActionHandlerSystemEventTest {
         handler.fireSlideViewed(index = 0, elementId = "slide_0")
 
         assertEquals(2, slidePusher.invocations.size)
+    }
+
+    @Test
+    fun `fireSlideViewed with no action builds fallback id-and-index extras`() = runTest {
+        val slidePusher = SlideViewedPushCounter()
+        val handler = ActionHandler(
+            context = context,
+            unitId = "unit-1",
+            pushSlideViewedEvent = slidePusher.fn,
+        )
+
+        handler.fireSlideViewed(index = 3, elementId = "slide_3", action = null)
+
+        // Fallback basics (version stamp is added later by the bridge's sanitize).
+        assertEquals(1, slidePusher.extras.size)
+        val extras = slidePusher.extras[0]
+        assertEquals("slide_3", extras?.get("wzrk_element_id"))
+        assertEquals(3, extras?.get("wzrk_index"))
+    }
+
+    @Test
+    fun `fireSlideViewed with a slide action carries ONLY its wzrk metadata, no action mechanics`() = runTest {
+        val slidePusher = SlideViewedPushCounter()
+        val handler = ActionHandler(
+            context = context,
+            unitId = "unit-1",
+            pushSlideViewedEvent = slidePusher.fn,
+        )
+        val action = Action.OpenUrl(
+            url = "https://example.com/slide",
+            openInBrowser = true,
+            customTabsEnabled = false,
+            metadata = mapOf("wzrk_element_id" to "promo", "wzrk_index" to "2", "wzrk_c2a" to "Shop")
+        )
+
+        handler.fireSlideViewed(index = 2, elementId = "ignored_fallback", action = action)
+
+        val extras = slidePusher.extras[0]
+        // Only the BE-injected wzrk_* metadata — its own id/index win over the fallback.
+        assertEquals("promo", extras?.get("wzrk_element_id"))
+        assertEquals("2", extras?.get("wzrk_index"))
+        assertEquals("Shop", extras?.get("wzrk_c2a"))
+        // An impression must NOT carry the action_* click mechanics.
+        assertFalse(extras?.containsKey("action_type") == true)
+        assertFalse(extras?.containsKey("action_url") == true)
+        assertFalse(extras?.containsKey("action_open_in_browser") == true)
+        assertTrue(extras?.keys?.none { it.startsWith("action_") } == true)
     }
 
     @Test

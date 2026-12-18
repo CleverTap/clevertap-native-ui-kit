@@ -131,7 +131,8 @@ tasks.register("automationScreenshots") {
 dependencies {
     // Local SDK (resolved via includeBuild substitution in settings.gradle.kts)
     implementation("com.clevertap.android:clevertap-native-display-sdk")
-    implementation("com.clevertap.android:clevertap-android-sdk:8.3.0")
+    // Core SDK 9.0.1 — exposes pushDisplayUnitElementViewedEventForID (per-slide impression, FR8)
+    implementation("com.clevertap.android:clevertap-android-sdk:9.0.1")
 
     // Firebase
     implementation(platform(libs.firebase.bom))
