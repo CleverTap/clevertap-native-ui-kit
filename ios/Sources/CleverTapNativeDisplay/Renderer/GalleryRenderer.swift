@@ -304,6 +304,11 @@ struct FlowGalleryView: View {
     /// vertical) in the scroll view's coordinate space. Mirrors reading Android's
     /// `LazyListState.layoutInfo` — it drives current-page tracking and snap.
     @State private var slideOffsets: [Int: CGFloat] = [:]
+    /// Per-slide trailing-edge position (index → maxX for horizontal / maxY for
+    /// vertical). Needed for end-detection: a per-slide-width free_flow slide has
+    /// no fixed `itemMain`, so only its actual trailing edge reveals when the LAST
+    /// slide is right/bottom-aligned at the physical end (SDK-6496).
+    @State private var slideTrailings: [Int: CGFloat] = [:]
     @State private var autoScrollTimer: Timer?
     @State private var snapWorkItem: DispatchWorkItem?
 
@@ -381,15 +386,23 @@ struct FlowGalleryView: View {
                     }
                     .onPreferenceChange(FlowSlideOffsetKey.self) { offsets in
                         slideOffsets = offsets
-                        // At the physical end the last slide can never become the leading
-                        // slide, so nearestLeadingIndex saturates below the last index —
-                        // the final dot never activates and the autoscroll wrap never
-                        // reaches 0. Detect "scrolled AND last slide fully visible" and
-                        // clamp the current page to the last index.
-                        let scrolled = (offsets[0] ?? leadingInset) < leadingInset - 1
-                        let lastVisible = offsets[pageCount - 1].map { $0 + itemMain <= mainExtent + 1 } ?? false
-                        updateCurrentPage(leadingInset: leadingInset, atEnd: scrolled && lastVisible)
-                        scheduleSnapIfNeeded(proxy: proxy, leadingInset: leadingInset, atEnd: scrolled && lastVisible)
+                        recomputeEndState(
+                            leading: offsets,
+                            trailing: slideTrailings,
+                            proxy: proxy,
+                            leadingInset: leadingInset,
+                            mainExtent: mainExtent
+                        )
+                    }
+                    .onPreferenceChange(FlowSlideTrailingKey.self) { trailings in
+                        slideTrailings = trailings
+                        recomputeEndState(
+                            leading: slideOffsets,
+                            trailing: trailings,
+                            proxy: proxy,
+                            leadingInset: leadingInset,
+                            mainExtent: mainExtent
+                        )
                     }
                 }
             }
@@ -489,21 +502,56 @@ struct FlowGalleryView: View {
         }
     }
 
-    /// Non-greedy reader that reports each slide's leading-edge position in the
-    /// scroll view's coordinate space (changes as the content scrolls).
+    /// Non-greedy reader that reports each slide's leading- AND trailing-edge
+    /// position in the scroll view's coordinate space (changes as the content
+    /// scrolls). Leading drives current-page tracking / snap; trailing drives
+    /// physical-end detection for per-slide-width free_flow (SDK-6496).
     private func offsetReader(index: Int) -> some View {
         GeometryReader { g in
             let frame = g.frame(in: .named(coordSpace))
-            Color.clear.preference(
-                key: FlowSlideOffsetKey.self,
-                value: [index: isHorizontal ? frame.minX : frame.minY]
-            )
+            Color.clear
+                .preference(
+                    key: FlowSlideOffsetKey.self,
+                    value: [index: isHorizontal ? frame.minX : frame.minY]
+                )
+                .preference(
+                    key: FlowSlideTrailingKey.self,
+                    value: [index: isHorizontal ? frame.maxX : frame.maxY]
+                )
         }
     }
 
     // MARK: Current page + snap
 
     private var scrollAnchor: UnitPoint { isHorizontal ? .leading : .top }
+
+    /// Recomputes the physical-end state from the latest leading + trailing edges
+    /// and drives current-page clamping + snap (SDK-6496).
+    ///
+    /// The last slide is treated as "at end" only when the carousel is scrolled
+    /// AND the last slide's **trailing** edge sits at/within the viewport main
+    /// extent (i.e. it is right/bottom-aligned at the physical end). The trailing
+    /// edge — not the leading edge — is what represents the end for per-slide-width
+    /// free_flow, where a slide has no fixed `itemMain`: the last slide's leading
+    /// edge can enter the viewport while slides still extend past the right/bottom,
+    /// so a leading-based check trips one slide early (slide 4 of 5). The trailing
+    /// edge only reaches the viewport end once the last slide is fully visible.
+    ///
+    /// Grid mode is unaffected: there every slide is forced to `itemMain`, so the
+    /// trailing edge equals `leading + itemMain` — identical to the prior check.
+    private func recomputeEndState(
+        leading: [Int: CGFloat],
+        trailing: [Int: CGFloat],
+        proxy: ScrollViewProxy,
+        leadingInset: CGFloat,
+        mainExtent: CGFloat
+    ) {
+        let scrolled = (leading[0] ?? leadingInset) < leadingInset - 1
+        let lastVisible = trailing[pageCount - 1].map { $0 <= mainExtent + 1 } ?? false
+        let atEnd = scrolled && lastVisible
+        updateCurrentPage(leadingInset: leadingInset, atEnd: atEnd)
+        scheduleSnapIfNeeded(proxy: proxy, leadingInset: leadingInset, atEnd: atEnd)
+    }
 
     /// The slide whose leading edge is nearest the carousel content start
     /// (leading-edge / start alignment, D2). `leadingInset` accounts for the
@@ -636,6 +684,15 @@ struct FlowGalleryView: View {
 
 /// Preference key carrying each slide's leading-edge offset (index → position).
 struct FlowSlideOffsetKey: PreferenceKey {
+    static var defaultValue: [Int: CGFloat] = [:]
+    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// Preference key carrying each slide's trailing-edge position (index → maxX/maxY).
+/// Used for physical-end detection in per-slide-width free_flow (SDK-6496).
+struct FlowSlideTrailingKey: PreferenceKey {
     static var defaultValue: [Int: CGFloat] = [:]
     static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
         value.merge(nextValue()) { _, new in new }
