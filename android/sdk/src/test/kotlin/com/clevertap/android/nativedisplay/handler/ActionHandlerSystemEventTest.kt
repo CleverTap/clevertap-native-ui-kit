@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -374,7 +375,7 @@ class ActionHandlerSystemEventTest {
     }
 
     @Test
-    fun `fireSlideViewed with a slide action spreads its wzrk metadata like a click`() = runTest {
+    fun `fireSlideViewed with a slide action carries ONLY its wzrk metadata, no action mechanics`() = runTest {
         val slidePusher = SlideViewedPushCounter()
         val handler = ActionHandler(
             context = context,
@@ -383,7 +384,7 @@ class ActionHandlerSystemEventTest {
         )
         val action = Action.OpenUrl(
             url = "https://example.com/slide",
-            openInBrowser = false,
+            openInBrowser = true,
             customTabsEnabled = false,
             metadata = mapOf("wzrk_element_id" to "promo", "wzrk_index" to "2", "wzrk_c2a" to "Shop")
         )
@@ -391,11 +392,15 @@ class ActionHandlerSystemEventTest {
         handler.fireSlideViewed(index = 2, elementId = "ignored_fallback", action = action)
 
         val extras = slidePusher.extras[0]
-        // Action metadata wins over the fallback id/index — mirrors the element-clicked path.
-        assertEquals("open_url", extras?.get("action_type"))
+        // Only the BE-injected wzrk_* metadata — its own id/index win over the fallback.
         assertEquals("promo", extras?.get("wzrk_element_id"))
         assertEquals("2", extras?.get("wzrk_index"))
         assertEquals("Shop", extras?.get("wzrk_c2a"))
+        // An impression must NOT carry the action_* click mechanics.
+        assertFalse(extras?.containsKey("action_type") == true)
+        assertFalse(extras?.containsKey("action_url") == true)
+        assertFalse(extras?.containsKey("action_open_in_browser") == true)
+        assertTrue(extras?.keys?.none { it.startsWith("action_") } == true)
     }
 
     @Test

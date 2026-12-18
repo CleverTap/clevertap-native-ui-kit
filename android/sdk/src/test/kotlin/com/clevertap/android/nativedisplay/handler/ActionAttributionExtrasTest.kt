@@ -267,29 +267,72 @@ class ActionAttributionExtrasTest {
     }
 
     @Test
-    fun `slideViewedExtras with an action spreads its BE-injected wzrk metadata like clicks`() {
-        // Settled slide carries an action whose metadata the BE injected with wzrk_* fields —
-        // mirrors how an element click is attributed. The helper must spread them verbatim and
-        // NOT fall back to id/index basics.
+    fun `slideViewedExtras with an action spreads ONLY the BE wzrk metadata and drops action mechanics`() {
+        // Settled slide carries an action whose metadata the BE injected with wzrk_* fields.
+        // An impression must carry ONLY that metadata — NOT the CLICK mechanics (action_type,
+        // action_url, action_open_in_browser, …) that `from()` adds.
         val action = Action.OpenUrl(
             url = "https://example.com/slide",
-            openInBrowser = false,
+            openInBrowser = true,
             customTabsEnabled = false,
             metadata = mapOf(
                 "wzrk_element_id" to "promo_slide",
                 "wzrk_index" to "3",
+                "wzrk_act" to "open_url",
                 "wzrk_c2a" to "Shop"
             )
         )
         val out = ActionAttributionExtras.slideViewedExtras(action = action, elementId = "fallback_id", index = 99)
 
-        // Action-derived metadata wins — the fallback id/index are NOT used.
-        assertEquals("open_url", out["action_type"])
+        // BE-injected metadata is spread verbatim; its own ids win over the fallback id/index.
         assertEquals("promo_slide", out["wzrk_element_id"])
         assertEquals("3", out["wzrk_index"])
+        assertEquals("open_url", out["wzrk_act"])
         assertEquals("Shop", out["wzrk_c2a"])
-        // No version stamp yet (sanitize adds it on the bridge boundary).
+
+        // NONE of the action_* click mechanics may leak onto the impression.
+        assertFalse("action_type must not be present", out.containsKey("action_type"))
+        assertFalse("action_url must not be present", out.containsKey("action_url"))
+        assertFalse("action_open_in_browser must not be present", out.containsKey("action_open_in_browser"))
+        assertFalse("action_key must not be present", out.containsKey("action_key"))
+        assertFalse("action_value must not be present", out.containsKey("action_value"))
+        // No action_* keys at all, and no version stamp yet (sanitize adds it on the bridge boundary).
+        assertTrue("no action_* keys may leak", out.keys.none { it.startsWith("action_") })
         assertFalse(out.containsKey("nd_lib_v_name"))
+
+        // Every emitted key is wzrk_* metadata.
+        assertTrue("only wzrk_* keys expected", out.keys.all { it.startsWith("wzrk_") })
+    }
+
+    @Test
+    fun `slideViewedExtras gap-fills wzrk_element_id and wzrk_index when metadata omits them`() {
+        // The slide's action metadata carries some wzrk_* fields but not the impression basics —
+        // the helper must gap-fill wzrk_element_id (node id) and wzrk_index (settled index).
+        val action = Action.CustomAction(
+            key = "kv",
+            value = JsonPrimitive("noop"),
+            metadata = mapOf("wzrk_c2a" to "Buy")
+        )
+        val out = ActionAttributionExtras.slideViewedExtras(action = action, elementId = "slide_7", index = 7)
+
+        assertEquals("Buy", out["wzrk_c2a"])
+        // Gap-filled from the node id / settled index.
+        assertEquals("slide_7", out["wzrk_element_id"])
+        assertEquals(7, out["wzrk_index"])
+        // Still no action_* mechanics leaked.
+        assertTrue("no action_* keys may leak", out.keys.none { it.startsWith("action_") })
+    }
+
+    @Test
+    fun `slideViewedExtras with an action that has no metadata map falls back to basics`() {
+        // Navigate exposes no metadata field — treat as no-metadata and fall back to id + index.
+        val action = Action.Navigate(destination = "profile")
+        val out = ActionAttributionExtras.slideViewedExtras(action = action, elementId = "slide_4", index = 4)
+
+        assertEquals("slide_4", out["wzrk_element_id"])
+        assertEquals(4, out["wzrk_index"])
+        assertEquals(setOf("wzrk_element_id", "wzrk_index"), out.keys)
+        assertTrue("no action_* keys may leak", out.keys.none { it.startsWith("action_") })
     }
 
     @Test
