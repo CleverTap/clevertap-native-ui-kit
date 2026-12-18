@@ -239,4 +239,41 @@ class ActionAttributionExtrasTest {
         assertEquals(BuildConfig.ND_LIB_VERSION_CODE, out["nd_lib_v_code"])
         assertEquals(setOf("nd_lib_v_name", "nd_lib_v_code"), out.keys)
     }
+
+    // slideViewedExtras (FR8 per-slide impression payload)
+
+    @Test
+    fun `slideViewedExtras carries wzrk_element_id and wzrk_index with the version stamp`() {
+        val out = ActionAttributionExtras.slideViewedExtras(elementId = "slide_2", index = 2)
+
+        assertEquals("slide_2", out["wzrk_element_id"])
+        assertEquals(2, out["wzrk_index"])
+        // Same ND SDK version stamp as the unit-level viewed-with-extras path.
+        assertEquals(BuildConfig.ND_LIB_VERSION_NAME, out["nd_lib_v_name"])
+        assertEquals(BuildConfig.ND_LIB_VERSION_CODE, out["nd_lib_v_code"])
+        assertEquals(
+            setOf("wzrk_element_id", "wzrk_index", "nd_lib_v_name", "nd_lib_v_code"),
+            out.keys
+        )
+    }
+
+    @Test
+    fun `slideViewedExtras types are Core-SDK-friendly scalars`() {
+        val out = ActionAttributionExtras.slideViewedExtras(elementId = "hero", index = 0)
+
+        // wzrk_element_id must be a String, wzrk_index a 0-based Int (not a String/Long).
+        assertTrue("wzrk_element_id should be a String", out["wzrk_element_id"] is String)
+        assertTrue("wzrk_index should be an Int", out["wzrk_index"] is Int)
+        assertEquals(0, out["wzrk_index"])
+    }
+
+    @Test
+    fun `slideViewedExtras is safe to wrap in a HashMap for the reflective call`() {
+        // Mirrors the bridge: HashMap<String, Any>(slideViewedExtras(...)).
+        val payload = HashMap<String, Any>(
+            ActionAttributionExtras.slideViewedExtras(elementId = "slide_9", index = 9)
+        )
+        assertEquals("slide_9", payload["wzrk_element_id"])
+        assertEquals(9, payload["wzrk_index"])
+    }
 }

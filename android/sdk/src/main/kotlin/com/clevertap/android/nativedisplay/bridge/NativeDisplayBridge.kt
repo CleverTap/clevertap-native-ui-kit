@@ -472,6 +472,59 @@ class NativeDisplayBridge private constructor() {
     }
 
     /**
+     * Push a per-slide (gallery) viewed attribution event to the CleverTap Core SDK (FR8).
+     *
+     * Reuses the viewed-with-extras overload
+     * `pushDisplayUnitViewedEventForID(String unitID, HashMap<String, Object> additionalProperties)`
+     * — the same no-Core-SDK-change path the unit-level impression uses — attributing the
+     * settled slide via `additionalProperties`: `wzrk_element_id` (the gallery child id),
+     * `wzrk_index` (0-based slide index), plus the ND SDK version stamp. This mirrors how
+     * element clicks attribute via [pushClickedEvent]. The Core SDK enriches the event with
+     * the unit's own `wzrk_*` keys from its cached unit JSON.
+     *
+     * No-op (returns false) when no CleverTapAPI is wired. When the host Core SDK is too old
+     * to expose the 2-arg overload, the call is skipped entirely — we deliberately do NOT
+     * fall back to the legacy 1-arg viewed, which would double-count the unit-level impression
+     * with no slide attribution.
+     *
+     * @param unitId The ID of the display unit whose slide was viewed
+     * @param elementId The id of the settled gallery child (slide)
+     * @param index The 0-based index of the settled slide
+     * @return true if the event was pushed successfully, false if no CleverTapAPI is available
+     */
+    fun pushSlideViewedEvent(unitId: String, elementId: String, index: Int): Boolean {
+        val ct = cleverTapApi ?: return false
+        return try {
+            seedIfNeeded(unitId)
+            invokeSlideViewedEvent(ct, unitId, elementId, index)
+            true
+        } catch (e: Exception) {
+            NDLogger.w(TAG, "pushSlideViewedEvent failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Invoke the 2-arg viewed-with-extras overload with the per-slide attribution payload.
+     * When the overload is absent (older Core SDK), the per-slide impression is skipped —
+     * NOT degraded to a unit-level viewed (that would double-count the unit impression).
+     */
+    private fun invokeSlideViewedEvent(
+        ct: CleverTapAPI,
+        unitId: String,
+        elementId: String,
+        index: Int
+    ) {
+        val viewedMethod = resolveViewedWithExtrasMethod(ct)
+        if (viewedMethod != null) {
+            val extras = HashMap<String, Any>(ActionAttributionExtras.slideViewedExtras(elementId, index))
+            viewedMethod.invoke(ct, unitId, extras)
+            return
+        }
+        NDLogger.d(TAG, "Slide-viewed skipped for $unitId#$index — viewed-with-extras method absent")
+    }
+
+    /**
      * Push a display unit clicked attribution event to the CleverTap Core SDK.
      *
      * When the host Core SDK exposes

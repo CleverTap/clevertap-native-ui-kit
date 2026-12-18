@@ -60,6 +60,7 @@ internal class ActionHandler(
     internal val unitId: String? = null,
     private val pushViewedEvent: (String) -> Unit = DEFAULT_PUSH_VIEWED,
     private val pushClickedEvent: (String, Map<String, Any?>?) -> Unit = DEFAULT_PUSH_CLICKED,
+    private val pushSlideViewedEvent: (String, String, Int) -> Unit = DEFAULT_PUSH_SLIDE_VIEWED,
 ) {
 
     /** Client's callback interface for handling actions. Rebound by the renderer on recomposition. */
@@ -90,6 +91,15 @@ internal class ActionHandler(
         }
         private val DEFAULT_PUSH_CLICKED: (String, Map<String, Any?>?) -> Unit = { unitId, extras ->
             NativeDisplayBridge.getInstance()?.pushClickedEvent(unitId, extras)
+        }
+
+        /**
+         * Default per-slide viewed forwarder (FR8) — invokes the bridge's viewed-with-extras
+         * path with the slide attribution. No-op when Core SDK is absent / too old, same
+         * graceful-degradation guarantee as the other forwarders.
+         */
+        private val DEFAULT_PUSH_SLIDE_VIEWED: (String, String, Int) -> Unit = { unitId, elementId, index ->
+            NativeDisplayBridge.getInstance()?.pushSlideViewedEvent(unitId, elementId, index)
         }
     }
 
@@ -281,6 +291,36 @@ internal class ActionHandler(
                 }
             } catch (e: Exception) {
                 NDLogger.e(TAG, "Error firing system event: $eventName", e)
+            }
+        }
+    }
+
+    /**
+     * Fire a per-slide impression (`Notification Viewed` carrying `wzrk_index`) for a
+     * gallery slide, through the action listener AND the CleverTap Core SDK bridge (FR8).
+     *
+     * This is additive to the unit-level [fireSystemEvent]`("Notification Viewed")` — the
+     * overall carousel impression still fires once. Per-slide dedup / lifecycle is owned by
+     * the caller (the gallery renderer, gated by
+     * [com.clevertap.android.nativedisplay.bridge.ViewedSlidesTracker]); this method does
+     * not deduplicate — each call results in one listener delivery and one bridge push.
+     *
+     * Requires a non-null [unitId] (slide attribution is only meaningful for a Core SDK
+     * display unit); otherwise it is a no-op, mirroring the attribution gating in
+     * [fireSystemEvent].
+     *
+     * @param index The 0-based index of the settled slide
+     * @param elementId The id of the settled gallery child (slide)
+     */
+    fun fireSlideViewed(index: Int, elementId: String) {
+        val id = unitId ?: return
+        coroutineScope.launch {
+            try {
+                NDLogger.d(TAG, "Firing slide viewed: unit=$id, index=$index, elementId=$elementId")
+                listener?.onDisplaySlideViewed(id, index, elementId)
+                pushSlideViewedEvent(id, elementId, index)
+            } catch (e: Exception) {
+                NDLogger.e(TAG, "Error firing slide viewed for index: $index", e)
             }
         }
     }
