@@ -1239,22 +1239,30 @@ struct RenderElement: View {
     /// 2. JSON fontFamily from server config — MEDIUM priority
     /// 3. Platform system font — LOWEST priority (fallback)
     private func resolveFont(family: String?, size: CGFloat, weight: Font.Weight, isItalic: Bool) -> Font {
+        // SDK-6500: apply `.italic()` BEFORE the weight, then assert the weight
+        // LAST. On iOS, `Font.italic()` applied *after* a weight modifier resets
+        // the weight back to regular, so a bold+italic text rendered as plain
+        // regular. Building italic first and re-asserting the weight afterwards
+        // makes bold AND italic compose (matching Android). Weight and italic are
+        // orthogonal traits, so re-asserting the weight preserves the italic.
+
         // Layer 1: Client default (HIGHEST)
         if let clientFamily = clientFontFamily {
-            let font = Font.custom(clientFamily, size: size).weight(weight)
-            return isItalic ? font.italic() : font
+            let base = Font.custom(clientFamily, size: size)
+            return (isItalic ? base.italic() : base).weight(weight)
         }
         // Layer 2: JSON fontFamily
         if let family = family {
             if let resolver = fontResolver {
-                return isItalic ? resolver(family, size, weight).italic() : resolver(family, size, weight)
+                let base = resolver(family, size, weight)
+                return (isItalic ? base.italic() : base).weight(weight)
             }
-            let font = Font.custom(family, size: size).weight(weight)
-            return isItalic ? font.italic() : font
+            let base = Font.custom(family, size: size)
+            return (isItalic ? base.italic() : base).weight(weight)
         }
         // Layer 3: System default
-        let font = Font.system(size: size, weight: weight)
-        return isItalic ? font.italic() : font
+        let base = Font.system(size: size)
+        return (isItalic ? base.italic() : base).weight(weight)
     }
 
     private func resolveFontWeight(_ weight: FontWeight?) -> Font.Weight {
