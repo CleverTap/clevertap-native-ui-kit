@@ -126,33 +126,77 @@ final class SlidePerImpressionTests: XCTestCase {
 
     // MARK: - Extras building: METADATA-PRESENT (slide has a BE-attributed action)
 
-    func testSlideViewedExtras_spreadsActionMetadata() {
-        // The BE injects wzrk_* attribution into the action's metadata — these must
-        // ride the per-slide view event verbatim, same as the click path.
+    func testSlideViewedExtras_spreadsOnlyActionMetadata() {
+        // The BE injects wzrk_* attribution into the action's metadata — an IMPRESSION
+        // carries ONLY that metadata verbatim, NOT the click-specific `action_*` keys.
         let action = Action.openUrl(.init(
             url: "https://example.com/promo",
-            metadata: ["wzrk_element_id": "be_slide_id", "wzrk_c2a": "buy_now"]
+            metadata: [
+                "wzrk_element_id": "be_slide_id",
+                "wzrk_act": "promo",
+                "wzrk_data": "payload",
+                "wzrk_c2a": "buy_now"
+            ]
         ))
         let extras = ActionAttributionExtras.slideViewed(action: action, elementId: "node_slide_id", index: 5)
 
         // BE-injected wzrk_element_id WINS over the slide node id (server attribution).
         XCTAssertEqual(extras["wzrk_element_id"] as? String, "be_slide_id")
+        XCTAssertEqual(extras["wzrk_act"] as? String, "promo")
+        XCTAssertEqual(extras["wzrk_data"] as? String, "payload")
         XCTAssertEqual(extras["wzrk_c2a"] as? String, "buy_now")
-        // The action's own derived fields are also carried (as for clicks).
-        XCTAssertEqual(extras["action_type"] as? String, "open_url")
-        XCTAssertEqual(extras["action_url"] as? String, "https://example.com/promo")
         // wzrk_index is gap-filled from the settled index (action metadata carries none).
         XCTAssertEqual(extras["wzrk_index"] as? Int, 5)
+
+        // CLICK-specific keys must NEVER appear on an impression payload.
+        assertNoActionStarKeys(extras)
+        XCTAssertNil(extras["action_type"])
+        XCTAssertNil(extras["action_url"])
+        XCTAssertNil(extras["action_open_in_browser"])
+        XCTAssertNil(extras["action_key"])
+        XCTAssertNil(extras["action_value"])
     }
 
-    func testSlideViewedExtras_actionWithoutAttributionFallsBackForElementId() {
-        // An action that carries no wzrk_element_id: the slide node id gap-fills it.
+    func testSlideViewedExtras_customActionSpreadsOnlyMetadataNoActionKeys() {
+        // A custom action's `action_key` / spread value entries must NOT ride the
+        // impression — only its BE `wzrk_*` metadata does.
+        let action = Action.custom(.init(
+            key: "kv",
+            value: AnyCodable(["cta": "shop"]),
+            metadata: ["wzrk_element_id": "be_custom", "wzrk_index": "2"]
+        ))
+        let extras = ActionAttributionExtras.slideViewed(action: action, elementId: "node_slide", index: 7)
+
+        // Metadata spread verbatim; BE wzrk_index wins over the settled index.
+        XCTAssertEqual(extras["wzrk_element_id"] as? String, "be_custom")
+        XCTAssertEqual(extras["wzrk_index"] as? String, "2")
+        // No action_* keys, no spread value entry ("cta"), no action_key discriminator.
+        assertNoActionStarKeys(extras)
+        XCTAssertNil(extras["action_key"])
+        XCTAssertNil(extras["cta"])
+        XCTAssertEqual(Set(extras.keys), ["wzrk_element_id", "wzrk_index"])
+    }
+
+    func testSlideViewedExtras_actionWithoutAttributionFallsBackAndDropsActionKeys() {
+        // An action that carries no metadata: fall back to exactly the slide id +
+        // settled index, with NO click-specific `action_*` keys.
         let action = Action.openUrl(.init(url: "https://example.com", metadata: nil))
         let extras = ActionAttributionExtras.slideViewed(action: action, elementId: "node_slide", index: 1)
 
         XCTAssertEqual(extras["wzrk_element_id"] as? String, "node_slide")
         XCTAssertEqual(extras["wzrk_index"] as? Int, 1)
-        XCTAssertEqual(extras["action_type"] as? String, "open_url")
+        assertNoActionStarKeys(extras)
+        XCTAssertEqual(Set(extras.keys), ["wzrk_element_id", "wzrk_index"])
+    }
+
+    /// Asserts the impression payload carries no CLICK-specific `action_*` key.
+    private func assertNoActionStarKeys(_ extras: [String: Any],
+                                        file: StaticString = #filePath,
+                                        line: UInt = #line) {
+        let offenders = extras.keys.filter { $0.hasPrefix("action_") }
+        XCTAssertTrue(offenders.isEmpty,
+                      "impression payload must not contain action_* keys, found: \(offenders)",
+                      file: file, line: line)
     }
 
     // MARK: - Bridge routing through the element-VIEW selector

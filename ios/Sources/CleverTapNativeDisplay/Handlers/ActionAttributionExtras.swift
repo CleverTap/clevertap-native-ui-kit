@@ -168,13 +168,23 @@ enum ActionAttributionExtras {
         return out
     }
 
-    /// Per-slide gallery impression extras (FR8), built the SAME way element clicks
-    /// are (`from(action:)`): spread the settled slide's action metadata so the
-    /// BE-injected `wzrk_*` attribution fields (e.g. `wzrk_element_id`, `wzrk_c2a`)
-    /// land on the per-slide view event verbatim — server-controlled attribution
-    /// wins. When the slide carried no action (or no attribution in it), gap-fill
-    /// the slide's own id as `wzrk_element_id` and the 0-based settled `wzrk_index`
-    /// so a plain gallery child still attributes to the right slide.
+    /// Per-slide gallery impression extras (FR8). An impression carries ONLY the
+    /// settled slide's `wzrk_*` METADATA — never the CLICK-specific `action_*` keys
+    /// that `from(action:)` produces (`action_type`, `action_url`,
+    /// `action_open_in_browser`, `action_key`, `action_value`, …). A VIEW records
+    /// that the slide was seen and whose attribution it carries, not how it would
+    /// behave on tap.
+    ///
+    /// Behaviour:
+    /// - When the slide action exposes BE-injected `metadata` (e.g. `wzrk_element_id`,
+    ///   `wzrk_index`, `wzrk_act`, `wzrk_data`, `wzrk_c2a`), spread ONLY that raw
+    ///   dictionary verbatim — server-controlled attribution wins.
+    /// - Gap-fill the slide's own id as `wzrk_element_id` and the 0-based settled
+    ///   `wzrk_index` only when the metadata did not already attribute them (BE's
+    ///   values keep precedence over the node id / settled index).
+    /// - No action, or an action without metadata → fallback
+    ///   `{wzrk_element_id, wzrk_index}` so a plain gallery child still attributes
+    ///   to the right slide.
     ///
     /// The ND SDK version stamp is NOT added here — it is layered on by
     /// `sanitize(_:)` at the bridge, exactly as for the clicked-event path. Core
@@ -186,15 +196,33 @@ enum ActionAttributionExtras {
     ///   - elementId: The gallery child (slide) id — fallback `wzrk_element_id`.
     ///   - index: The 0-based settled slide index — fallback `wzrk_index`.
     static func slideViewed(action: Action?, elementId: String, index: Int) -> [String: Any] {
-        // Click-style build: spread the action (incl. its BE-injected metadata).
-        var out = from(action: action)
-        // Fallback only fills what the action did not already attribute — a slide's
-        // action metadata rarely carries a carousel index, so `wzrk_index` is
-        // effectively always stamped here while BE's `wzrk_element_id` (when present)
-        // keeps precedence over the slide node id.
+        var out: [String: Any] = [:]
+        // Impression = METADATA ONLY. Spread the slide action's raw BE-injected
+        // `wzrk_*` metadata; do NOT add the `action_*` keys that `from(action:)`
+        // emits for the click path.
+        if let metadata = rawMetadata(of: action) {
+            for (k, v) in metadata { out[k] = v }
+        }
+        // Fallback only fills what the metadata did not already attribute — a slide's
+        // metadata rarely carries a carousel index, so `wzrk_index` is effectively
+        // always stamped here while BE's `wzrk_element_id` (when present) keeps
+        // precedence over the slide node id.
         if out[keyWzrkElementId] == nil { out[keyWzrkElementId] = elementId }
         if out[keyWzrkIndex] == nil { out[keyWzrkIndex] = index }
         return out
+    }
+
+    /// Extract the slide action's raw BE-injected `metadata` dictionary, regardless
+    /// of action case. Only `open_url` and `custom` actions carry metadata; the
+    /// others (and a `nil` action) have none, so the caller falls back to
+    /// `{wzrk_element_id, wzrk_index}`.
+    private static func rawMetadata(of action: Action?) -> [String: String]? {
+        guard let action = action else { return nil }
+        switch action {
+        case .openUrl(let a): return a.metadata
+        case .custom(let a): return a.metadata
+        case .navigate, .trackEvent, .composite: return nil
+        }
     }
 
     /// Standalone ND SDK version stamp used by event paths that have no other extras
