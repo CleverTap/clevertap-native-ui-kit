@@ -6,10 +6,16 @@ import XCTest
 /// Covers the pure, platform-independent pieces of the feature:
 ///  - `ViewedSlidesTracker` dedupe + per-unit re-entry (leave/re-enter re-fires;
 ///    swiping back to a seen slide does not).
-///  - `ActionAttributionExtras.slideViewed` — the exact keys/values carried on the
-///    per-slide `Notification Viewed` (`wzrk_element_id`, `wzrk_index` + version stamp).
+///  - `ActionAttributionExtras.slideViewed(action:elementId:index:)` — the per-slide
+///    view attribution, built the SAME way element clicks are: spread the settled
+///    slide's action metadata (BE-injected `wzrk_*`), else fall back to
+///    `wzrk_element_id` (slide id) + `wzrk_index` (0-based index). The ND version
+///    stamp is added later by `sanitize(_:)` at the bridge, not by this builder.
 ///  - `NativeDisplayBridge.pushSlideViewedEvent` routing the slide attribution
-///    through the viewed-with-extras Core selector, and no-op null-safety.
+///    through the dedicated element-VIEW Core selector
+///    `recordDisplayUnitElementViewedEventForID:additionalProperties:` (iOS Core
+///    7.9.0+), stamping the ND version via `sanitize`, and no-op null-safety /
+///    legacy-Core-SDK safety (no double-counting fallback).
 final class SlidePerImpressionTests: XCTestCase {
 
     override func setUp() {
@@ -80,17 +86,17 @@ final class SlidePerImpressionTests: XCTestCase {
         XCTAssertFalse(ViewedSlidesTracker.contains(unitId: "u1", index: 0))
     }
 
-    // MARK: - Extras dictionary keys/values
+    // MARK: - Extras building: FALLBACK (slide has no action)
 
-    func testSlideViewedExtras_carriesElementIdAndIndex() {
-        let extras = ActionAttributionExtras.slideViewed(elementId: "slide_a", index: 3)
+    func testSlideViewedExtras_fallbackCarriesElementIdAndIndex() {
+        let extras = ActionAttributionExtras.slideViewed(action: nil, elementId: "slide_a", index: 3)
 
         XCTAssertEqual(extras[ActionAttributionExtras.keyWzrkElementId] as? String, "slide_a")
         XCTAssertEqual(extras[ActionAttributionExtras.keyWzrkIndex] as? Int, 3)
     }
 
-    func testSlideViewedExtras_usesExactWzrkKeyNames() {
-        let extras = ActionAttributionExtras.slideViewed(elementId: "slide_a", index: 0)
+    func testSlideViewedExtras_fallbackUsesExactWzrkKeyNames() {
+        let extras = ActionAttributionExtras.slideViewed(action: nil, elementId: "slide_a", index: 0)
 
         XCTAssertEqual(ActionAttributionExtras.keyWzrkElementId, "wzrk_element_id")
         XCTAssertEqual(ActionAttributionExtras.keyWzrkIndex, "wzrk_index")
@@ -98,63 +104,120 @@ final class SlidePerImpressionTests: XCTestCase {
         XCTAssertNotNil(extras["wzrk_index"])
     }
 
-    func testSlideViewedExtras_indexZeroIsPresentAndAnInt() {
-        let extras = ActionAttributionExtras.slideViewed(elementId: "slide_zero", index: 0)
+    func testSlideViewedExtras_fallbackIndexZeroIsPresentAndAnInt() {
+        let extras = ActionAttributionExtras.slideViewed(action: nil, elementId: "slide_zero", index: 0)
         // 0 must be an explicit Int (not dropped, not stringified).
         XCTAssertEqual(extras[ActionAttributionExtras.keyWzrkIndex] as? Int, 0)
         XCTAssertNil(extras[ActionAttributionExtras.keyWzrkIndex] as? String)
     }
 
-    func testSlideViewedExtras_includesNDVersionStamp() {
-        let extras = ActionAttributionExtras.slideViewed(elementId: "slide_a", index: 1)
-
-        XCTAssertEqual(extras[ActionAttributionExtras.keyNDLibVersionName] as? String, NativeDisplaySDKVersion.name)
-        XCTAssertEqual(extras[ActionAttributionExtras.keyNDLibVersionCode] as? Int, NativeDisplaySDKVersion.code)
+    func testSlideViewedExtras_builderDoesNotStampVersion() {
+        // The version stamp is layered on at the bridge by `sanitize(_:)` (mirrors
+        // the clicked-event path where `from(action:)` carries no stamp).
+        let extras = ActionAttributionExtras.slideViewed(action: nil, elementId: "slide_a", index: 1)
+        XCTAssertNil(extras[ActionAttributionExtras.keyNDLibVersionName])
+        XCTAssertNil(extras[ActionAttributionExtras.keyNDLibVersionCode])
     }
 
-    func testSlideViewedExtras_hasExactlyTheFourExpectedKeys() {
-        let extras = ActionAttributionExtras.slideViewed(elementId: "slide_a", index: 2)
-        XCTAssertEqual(
-            Set(extras.keys),
-            ["wzrk_element_id", "wzrk_index", "nd_lib_v_name", "nd_lib_v_code"]
-        )
+    func testSlideViewedExtras_fallbackHasExactlyElementIdAndIndex() {
+        let extras = ActionAttributionExtras.slideViewed(action: nil, elementId: "slide_a", index: 2)
+        XCTAssertEqual(Set(extras.keys), ["wzrk_element_id", "wzrk_index"])
     }
 
-    // MARK: - Bridge routing through the viewed-with-extras selector
+    // MARK: - Extras building: METADATA-PRESENT (slide has a BE-attributed action)
 
-    func testPushSlideViewedEvent_routesSlideAttributionThroughViewedWithExtras() {
+    func testSlideViewedExtras_spreadsActionMetadata() {
+        // The BE injects wzrk_* attribution into the action's metadata — these must
+        // ride the per-slide view event verbatim, same as the click path.
+        let action = Action.openUrl(.init(
+            url: "https://example.com/promo",
+            metadata: ["wzrk_element_id": "be_slide_id", "wzrk_c2a": "buy_now"]
+        ))
+        let extras = ActionAttributionExtras.slideViewed(action: action, elementId: "node_slide_id", index: 5)
+
+        // BE-injected wzrk_element_id WINS over the slide node id (server attribution).
+        XCTAssertEqual(extras["wzrk_element_id"] as? String, "be_slide_id")
+        XCTAssertEqual(extras["wzrk_c2a"] as? String, "buy_now")
+        // The action's own derived fields are also carried (as for clicks).
+        XCTAssertEqual(extras["action_type"] as? String, "open_url")
+        XCTAssertEqual(extras["action_url"] as? String, "https://example.com/promo")
+        // wzrk_index is gap-filled from the settled index (action metadata carries none).
+        XCTAssertEqual(extras["wzrk_index"] as? Int, 5)
+    }
+
+    func testSlideViewedExtras_actionWithoutAttributionFallsBackForElementId() {
+        // An action that carries no wzrk_element_id: the slide node id gap-fills it.
+        let action = Action.openUrl(.init(url: "https://example.com", metadata: nil))
+        let extras = ActionAttributionExtras.slideViewed(action: action, elementId: "node_slide", index: 1)
+
+        XCTAssertEqual(extras["wzrk_element_id"] as? String, "node_slide")
+        XCTAssertEqual(extras["wzrk_index"] as? Int, 1)
+        XCTAssertEqual(extras["action_type"] as? String, "open_url")
+    }
+
+    // MARK: - Bridge routing through the element-VIEW selector
+
+    func testPushSlideViewedEvent_routesSlideAttributionThroughElementViewed() {
         let bridge = NativeDisplayBridge.shared
         let mockCt = MockSlideCleverTap()
         bridge.cleverTapInstance = mockCt
         defer { bridge.cleverTapInstance = nil }
 
-        let sent = bridge.pushSlideViewedEvent(unitId: "unit_slide_1", elementId: "slide_a", index: 2)
+        let extras = ActionAttributionExtras.slideViewed(action: nil, elementId: "slide_a", index: 2)
+        let sent = bridge.pushSlideViewedEvent(unitId: "unit_slide_1", extras: extras)
 
         XCTAssertTrue(sent)
-        XCTAssertEqual(mockCt.viewedWithExtras.count, 1)
-        let (unitId, props) = mockCt.viewedWithExtras[0]
+        XCTAssertEqual(mockCt.elementViewed.count, 1)
+        // The unit-level viewed selector must NOT be used for a per-slide event.
+        XCTAssertTrue(mockCt.unitViewedWithExtras.isEmpty)
+        let (unitId, props) = mockCt.elementViewed[0]
         XCTAssertEqual(unitId, "unit_slide_1")
         XCTAssertEqual(props["wzrk_element_id"] as? String, "slide_a")
         XCTAssertEqual(props["wzrk_index"] as? Int, 2)
+        // The ND version stamp is layered on by `sanitize` at the bridge.
         XCTAssertEqual(props["nd_lib_v_name"] as? String, NativeDisplaySDKVersion.name)
+        XCTAssertEqual(props["nd_lib_v_code"] as? Int, NativeDisplaySDKVersion.code)
+    }
+
+    func testPushSlideViewedEvent_carriesBEMetadataThroughBridge() {
+        let bridge = NativeDisplayBridge.shared
+        let mockCt = MockSlideCleverTap()
+        bridge.cleverTapInstance = mockCt
+        defer { bridge.cleverTapInstance = nil }
+
+        let action = Action.openUrl(.init(
+            url: "https://example.com",
+            metadata: ["wzrk_element_id": "be_slide", "wzrk_c2a": "cta"]
+        ))
+        let extras = ActionAttributionExtras.slideViewed(action: action, elementId: "node_slide", index: 4)
+        let sent = bridge.pushSlideViewedEvent(unitId: "unit_meta", extras: extras)
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(mockCt.elementViewed.count, 1)
+        let (_, props) = mockCt.elementViewed[0]
+        XCTAssertEqual(props["wzrk_element_id"] as? String, "be_slide")
+        XCTAssertEqual(props["wzrk_c2a"] as? String, "cta")
+        XCTAssertEqual(props["wzrk_index"] as? Int, 4)
     }
 
     func testPushSlideViewedEvent_noInstanceIsNoOp() {
         let bridge = NativeDisplayBridge.shared
         bridge.cleverTapInstance = nil
-        XCTAssertFalse(bridge.pushSlideViewedEvent(unitId: "unit_x", elementId: "slide_a", index: 0))
+        let extras = ActionAttributionExtras.slideViewed(action: nil, elementId: "slide_a", index: 0)
+        XCTAssertFalse(bridge.pushSlideViewedEvent(unitId: "unit_x", extras: extras))
     }
 
     func testPushSlideViewedEvent_legacyCoreSdkIsNoOp() {
-        // A Core SDK that only exposes the legacy unit-level viewed selector must
-        // NOT be invoked for a per-slide event (it would double-count the unit
-        // impression and carry no slide attribution).
+        // A Core SDK that does NOT expose the element-viewed selector (< 7.9.0) must
+        // NOT be invoked for a per-slide event (firing the unit-level viewed would
+        // double-count the unit impression and carry no slide attribution).
         let bridge = NativeDisplayBridge.shared
         let legacyCt = LegacySlideCleverTap()
         bridge.cleverTapInstance = legacyCt
         defer { bridge.cleverTapInstance = nil }
 
-        let sent = bridge.pushSlideViewedEvent(unitId: "unit_legacy", elementId: "slide_a", index: 1)
+        let extras = ActionAttributionExtras.slideViewed(action: nil, elementId: "slide_a", index: 1)
+        let sent = bridge.pushSlideViewedEvent(unitId: "unit_legacy", extras: extras)
 
         XCTAssertFalse(sent)
         XCTAssertTrue(legacyCt.legacyViewedUnitIds.isEmpty)
@@ -163,17 +226,26 @@ final class SlidePerImpressionTests: XCTestCase {
 
 // MARK: - Test doubles
 
-/// Mock Core SDK exposing the viewed-with-extras selector (new Core SDK).
+/// Mock Core SDK exposing the dedicated element-VIEW selector (iOS Core 7.9.0+).
+/// Also exposes the unit-level viewed-with-extras selector so a test can assert
+/// the per-slide path routes through element-viewed, NOT the unit-level one.
 @objc private final class MockSlideCleverTap: NSObject {
-    var viewedWithExtras: [(String, [String: Any])] = []
+    var elementViewed: [(String, [String: Any])] = []
+    var unitViewedWithExtras: [(String, [String: Any])] = []
+
+    @objc(recordDisplayUnitElementViewedEventForID:additionalProperties:)
+    func recordDisplayUnitElementViewedEventForID(_ unitId: String, additionalProperties props: NSDictionary) {
+        elementViewed.append((unitId, props as? [String: Any] ?? [:]))
+    }
 
     @objc(recordDisplayUnitViewedEventForID:additionalProperties:)
     func recordDisplayUnitViewedEventForID(_ unitId: String, additionalProperties props: NSDictionary) {
-        viewedWithExtras.append((unitId, props as? [String: Any] ?? [:]))
+        unitViewedWithExtras.append((unitId, props as? [String: Any] ?? [:]))
     }
 }
 
-/// Mock Core SDK exposing ONLY the legacy unit-level viewed selector (old Core SDK).
+/// Mock Core SDK exposing ONLY the legacy unit-level viewed selector (< 7.9.0).
+/// It does NOT respond to the element-viewed selector, so per-slide views no-op.
 @objc private final class LegacySlideCleverTap: NSObject {
     var legacyViewedUnitIds: [String] = []
 

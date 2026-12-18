@@ -160,16 +160,25 @@ class ActionHandler {
     /// back to it) fires only once; `clearViewedSlides()` on gallery teardown lets
     /// a re-entry re-fire. No-op when there is no `unitId` (standalone render).
     ///
+    /// Attribution for the per-slide view is built the SAME way element clicks are:
+    /// the settled slide's `onClick` action is spread so its BE-injected `wzrk_*`
+    /// metadata rides the event, falling back to `wzrk_element_id` (slide id) +
+    /// `wzrk_index` when the slide carried no action (see
+    /// `ActionAttributionExtras.slideViewed`).
+    ///
     /// - Parameters:
+    ///   - action: The settled slide's `onClick` action (carries BE-injected
+    ///     attribution), or `nil` for a plain slide.
     ///   - elementId: The gallery child (slide) id.
     ///   - index: The 0-based slide index.
-    func fireSlideViewed(elementId: String, index: Int) {
+    func fireSlideViewed(action: Action?, elementId: String, index: Int) {
         guard let unitId = unitId else { return }
         guard ViewedSlidesTracker.markViewedIfNew(unitId: unitId, index: index) else { return }
         Task { @MainActor in
             NDLogger.d(Self.self, "Firing per-slide impression: unit=\(unitId) index=\(index) element=\(elementId)")
             componentListener?.onDisplaySlideViewed?(unitId: unitId, index: index, elementId: elementId)
-            NativeDisplayBridge.shared.pushSlideViewedEvent(unitId: unitId, elementId: elementId, index: index)
+            let extras = ActionAttributionExtras.slideViewed(action: action, elementId: elementId, index: index)
+            NativeDisplayBridge.shared.pushSlideViewedEvent(unitId: unitId, extras: extras)
         }
     }
 

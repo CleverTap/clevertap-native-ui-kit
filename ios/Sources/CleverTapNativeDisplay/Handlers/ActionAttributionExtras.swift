@@ -168,14 +168,32 @@ enum ActionAttributionExtras {
         return out
     }
 
-    /// Per-slide gallery impression extras (FR8): the slide (gallery child) id as
-    /// `wzrk_element_id`, the 0-based slide index as `wzrk_index` (Int), plus the
-    /// ND SDK version stamp that the unit-level viewed-with-extras event also adds.
-    /// Core SDK enriches the remaining `wzrk_*` fields from its cached unit JSON.
-    static func slideViewed(elementId: String, index: Int) -> [String: Any] {
-        var out = versionStamp()
-        out[keyWzrkElementId] = elementId
-        out[keyWzrkIndex] = index
+    /// Per-slide gallery impression extras (FR8), built the SAME way element clicks
+    /// are (`from(action:)`): spread the settled slide's action metadata so the
+    /// BE-injected `wzrk_*` attribution fields (e.g. `wzrk_element_id`, `wzrk_c2a`)
+    /// land on the per-slide view event verbatim — server-controlled attribution
+    /// wins. When the slide carried no action (or no attribution in it), gap-fill
+    /// the slide's own id as `wzrk_element_id` and the 0-based settled `wzrk_index`
+    /// so a plain gallery child still attributes to the right slide.
+    ///
+    /// The ND SDK version stamp is NOT added here — it is layered on by
+    /// `sanitize(_:)` at the bridge, exactly as for the clicked-event path. Core
+    /// SDK enriches the remaining `wzrk_*` namespace from its cached unit JSON.
+    ///
+    /// - Parameters:
+    ///   - action: The settled slide's `onClick` action (carries BE-injected
+    ///     `wzrk_*` metadata), or `nil` for a plain slide.
+    ///   - elementId: The gallery child (slide) id — fallback `wzrk_element_id`.
+    ///   - index: The 0-based settled slide index — fallback `wzrk_index`.
+    static func slideViewed(action: Action?, elementId: String, index: Int) -> [String: Any] {
+        // Click-style build: spread the action (incl. its BE-injected metadata).
+        var out = from(action: action)
+        // Fallback only fills what the action did not already attribute — a slide's
+        // action metadata rarely carries a carousel index, so `wzrk_index` is
+        // effectively always stamped here while BE's `wzrk_element_id` (when present)
+        // keeps precedence over the slide node id.
+        if out[keyWzrkElementId] == nil { out[keyWzrkElementId] = elementId }
+        if out[keyWzrkIndex] == nil { out[keyWzrkIndex] = index }
         return out
     }
 
