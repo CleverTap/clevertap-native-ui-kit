@@ -154,15 +154,30 @@ struct SnappingGalleryView: View {
             warnOnDuplicateSlideIDs()
             currentPage = min(config.initialPage, max(0, container.children.count - 1))
             NDLogger.d(Self.self, "Snapping gallery '\(container.id)' appeared — initialPage=\(currentPage)")
+            // FR8: impression for the first slide on display.
+            fireSlideViewedIfNeeded(currentPage)
             startAutoScrollIfNeeded()
         }
         .onDisappear {
             NDLogger.d(Self.self, "Snapping gallery '\(container.id)' disappeared — invalidating timer")
             timer?.invalidate()
+            // FR8: unit left the hierarchy — drop its per-slide dedupe state so a
+            // re-entry re-fires every slide impression.
+            actionHandler?.clearViewedSlides()
         }
         .onChange(of: currentPage) { page in
             NDLogger.d(Self.self, "Gallery '\(container.id)' page changed to \(page)")
+            // FR8: each subsequent slide as it settles (swipe / arrow / autoscroll).
+            fireSlideViewedIfNeeded(page)
         }
+    }
+
+    /// FR8: fire a per-slide `Notification Viewed` for the settled slide `index`,
+    /// gated by `ViewedSlidesTracker` inside the ActionHandler. Uses the gallery
+    /// child's own id as the slide attribution id.
+    private func fireSlideViewedIfNeeded(_ index: Int) {
+        guard index >= 0, index < container.children.count else { return }
+        actionHandler?.fireSlideViewed(elementId: container.children[index].id, index: index)
     }
 
     /// Surfaces duplicate sibling ids (a data issue) once when the gallery
@@ -383,6 +398,9 @@ struct FlowGalleryView: View {
                         autoScrollTimer?.invalidate()
                         autoScrollTimer = nil
                         snapWorkItem?.cancel()
+                        // FR8: unit left the hierarchy — drop its per-slide dedupe
+                        // state so a re-entry re-fires every slide impression.
+                        actionHandler?.clearViewedSlides()
                     }
                     .onPreferenceChange(FlowSlideOffsetKey.self) { offsets in
                         slideOffsets = offsets
@@ -582,6 +600,20 @@ struct FlowGalleryView: View {
         if nearest != currentPage {
             currentPage = nearest
         }
+        // FR8: fire a per-slide impression whenever a slide becomes the settled
+        // current slide — including the initial slide (the first preference pass
+        // after layout resolves `nearest` to the leading/initial slide). The
+        // tracker dedupes per (unitId, index), so repeated settles on the same
+        // slide (and swiping back to a seen slide) fire only once per impression.
+        fireSlideViewedIfNeeded(nearest)
+    }
+
+    /// FR8: fire a per-slide `Notification Viewed` for the settled slide `index`,
+    /// gated by `ViewedSlidesTracker` inside the ActionHandler. Uses the gallery
+    /// child's own id as the slide attribution id.
+    private func fireSlideViewedIfNeeded(_ index: Int) {
+        guard index >= 0, index < children.count else { return }
+        actionHandler?.fireSlideViewed(elementId: children[index].id, index: index)
     }
 
     /// Snap-to-viewport settle (opt-in via `snapBehavior` ∈ {start, end}, D2).

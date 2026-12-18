@@ -521,6 +521,60 @@ public typealias CTNDLogLevel = NDLogLevel
         return true
     }
 
+    /// Push a per-slide gallery impression to the CleverTap Core SDK (FR8).
+    ///
+    /// Reuses the existing viewed-with-extras selector
+    /// `-recordDisplayUnitViewedEventForID:additionalProperties:` — no Core SDK
+    /// change. The `additionalProperties` carry the slide attribution
+    /// (`wzrk_element_id` = slide id, `wzrk_index` = 0-based slide index) plus the
+    /// ND SDK version stamp; Core SDK enriches the rest of the `wzrk_*` namespace
+    /// from its cached unit JSON. This is additive — the unit-level
+    /// `Notification Viewed` still fires once via `pushViewedEvent`.
+    ///
+    /// No-op (returns `false`) when no CleverTap instance is attached, or when the
+    /// attached Core SDK is too old to expose the viewed-with-extras selector:
+    /// without it the slide attribution cannot be delivered and firing the bare
+    /// legacy unit-level viewed would double-count the unit impression, so the
+    /// per-slide event is simply dropped on legacy Core SDK.
+    ///
+    /// - Parameters:
+    ///   - unitId: The `wzrk_id` of the display unit whose slide was viewed.
+    ///   - elementId: The gallery child (slide) id — sent as `wzrk_element_id`.
+    ///   - index: The 0-based slide index — sent as `wzrk_index`.
+    /// - Returns: `true` if the event was sent, `false` otherwise.
+    @discardableResult @objc
+    public func pushSlideViewedEvent(unitId: String, elementId: String, index: Int) -> Bool {
+        guard let ct = cleverTapInstance else {
+            NDLogger.d(Self.self, "pushSlideViewedEvent: no CleverTap instance attached, skipping (unitId: \(unitId), index: \(index))")
+            return false
+        }
+        seedIfNeeded(unitId: unitId, instance: ct)
+        return invokeSlideViewedEvent(on: ct, unitId: unitId, elementId: elementId, index: index)
+    }
+
+    /// Invoke the viewed-with-extras selector with the slide attribution dict.
+    /// No-op when the selector is unavailable (legacy Core SDK) — see
+    /// `pushSlideViewedEvent` for why we do not fall back to the legacy selector.
+    private func invokeSlideViewedEvent(
+        on ct: NSObject,
+        unitId: String,
+        elementId: String,
+        index: Int
+    ) -> Bool {
+        guard isViewedWithExtrasAvailable(on: ct) else {
+            NDLogger.d(Self.self, "pushSlideViewedEvent: viewed-with-extras selector unavailable; skipping per-slide impression (unitId: \(unitId), index: \(index))")
+            return false
+        }
+        let extras = ActionAttributionExtras.slideViewed(elementId: elementId, index: index)
+        // perform(_:with:with:) misinterprets the return register for void ObjC
+        // methods — resolve the IMP directly and call with the correct signature.
+        typealias ViewedWithExtrasIMP = @convention(c) (AnyObject, Selector, NSString, NSDictionary) -> Void
+        guard let imp = class_getMethodImplementation(type(of: ct), viewedWithExtrasSelector) else { return false }
+        let fn = unsafeBitCast(imp, to: ViewedWithExtrasIMP.self)
+        fn(ct, viewedWithExtrasSelector, unitId as NSString, extras as NSDictionary)
+        return true
+    }
+
     /// Lazily resolve and cache whether the attached Core SDK responds to the
     /// viewed-with-extras selector. Same threading and invalidation contract as
     /// `isElementClickedAvailable`.

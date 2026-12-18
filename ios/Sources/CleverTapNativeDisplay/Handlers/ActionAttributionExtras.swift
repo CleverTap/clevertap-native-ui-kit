@@ -46,6 +46,13 @@ enum ActionAttributionExtras {
     static let keyNDLibVersionName = "nd_lib_v_name"
     static let keyNDLibVersionCode = "nd_lib_v_code"
 
+    // Per-slide gallery impression attribution (FR8). These `wzrk_` keys are the
+    // slide's own attribution; Core SDK enriches the rest of the namespace from
+    // its cached unit JSON. `wzrk_element_id` carries the gallery child (slide)
+    // id and `wzrk_index` the 0-based slide index.
+    static let keyWzrkElementId = "wzrk_element_id"
+    static let keyWzrkIndex = "wzrk_index"
+
     static func from(action: Action?) -> [String: Any] {
         var out: [String: Any] = [:]
         if let action = action {
@@ -158,6 +165,17 @@ enum ActionAttributionExtras {
         // Caller-supplied keys win — only set if absent.
         if out[keyNDLibVersionName] == nil { out[keyNDLibVersionName] = NativeDisplaySDKVersion.name }
         if out[keyNDLibVersionCode] == nil { out[keyNDLibVersionCode] = NativeDisplaySDKVersion.code }
+        return out
+    }
+
+    /// Per-slide gallery impression extras (FR8): the slide (gallery child) id as
+    /// `wzrk_element_id`, the 0-based slide index as `wzrk_index` (Int), plus the
+    /// ND SDK version stamp that the unit-level viewed-with-extras event also adds.
+    /// Core SDK enriches the remaining `wzrk_*` fields from its cached unit JSON.
+    static func slideViewed(elementId: String, index: Int) -> [String: Any] {
+        var out = versionStamp()
+        out[keyWzrkElementId] = elementId
+        out[keyWzrkIndex] = index
         return out
     }
 
