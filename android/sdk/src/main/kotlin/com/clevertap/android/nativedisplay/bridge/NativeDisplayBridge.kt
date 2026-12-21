@@ -105,6 +105,24 @@ class NativeDisplayBridge private constructor() {
     private var elementClickedResolved: Boolean = false
 
     /**
+     * Resolved `pushDisplayUnitElementViewedEventForID` reflection target, or `null` when
+     * the host Core SDK is too old to expose it (present on Core SDK 9.0.0+). Written exactly
+     * once per attached CleverTapAPI instance; subsequent reads return the cached value without
+     * re-probing. This is the view sibling of [elementClickedMethod] and backs the per-slide
+     * impression (FR8) — same `(String, HashMap)` signature, same one-shot probe / sticky-cache
+     * contract, same `@Volatile` "value before flag" ordering.
+     */
+    @Volatile
+    private var elementViewedMethod: Method? = null
+
+    /**
+     * Flips to `true` the first time [resolveElementViewedMethod] runs the probe, even when
+     * the method is absent. Distinguishes "absent" (cached `null`) from "not yet probed".
+     */
+    @Volatile
+    private var elementViewedResolved: Boolean = false
+
+    /**
      * Resolved 2-arg viewed-with-extras Core SDK method
      * (`pushDisplayUnitViewedEventForID(String, HashMap)`), or `null` when the host
      * Core SDK only exposes the legacy 1-arg overload. Same one-shot probe / sticky
@@ -135,6 +153,8 @@ class NativeDisplayBridge private constructor() {
     private fun resetReflectionCaches() {
         elementClickedMethod = null
         elementClickedResolved = false
+        elementViewedMethod = null
+        elementViewedResolved = false
         viewedWithExtrasMethod = null
         viewedWithExtrasResolved = false
         setDisplayUnitCacheAvailable = null
@@ -160,6 +180,18 @@ class NativeDisplayBridge private constructor() {
          * `additionalProperties` — no dedicated `elementID` parameter is needed.
          */
         private const val METHOD_ELEMENT_CLICKED = "pushDisplayUnitElementClickedEventForID"
+
+        /**
+         * Core SDK method name for the element-level viewed-attribution event (FR8 per-slide
+         * impression). Signature: `pushDisplayUnitElementViewedEventForID(String unitID,
+         * HashMap<String, Object> additionalProperties)`.
+         *
+         * This is the view sibling of [METHOD_ELEMENT_CLICKED] and is present on Core SDK
+         * 9.0.0+ (absent on 8.3.0). The settled slide's attribution (`wzrk_element_id`,
+         * `wzrk_index`, …) flows through `additionalProperties`, exactly like element clicks —
+         * no dedicated `elementID` parameter is needed.
+         */
+        private const val METHOD_ELEMENT_VIEWED = "pushDisplayUnitElementViewedEventForID"
 
         /**
          * Core SDK method name for the viewed-attribution event. The 1-arg overload
@@ -472,6 +504,74 @@ class NativeDisplayBridge private constructor() {
     }
 
     /**
+     * Push a per-slide (gallery) viewed attribution event to the CleverTap Core SDK (FR8).
+     *
+     * Mirrors the element-clicked path [pushClickedEvent]/[invokeClickedEvent] exactly, but for
+     * the view side: when the host Core SDK exposes
+     * `pushDisplayUnitElementViewedEventForID(String unitID, HashMap<String, Object> additionalProperties)`
+     * (Core SDK 9.0.0+), that method is invoked reflectively with the settled slide's sanitized
+     * [extras] as `additionalProperties`. Those extras are built the same way element clicks are —
+     * [ActionAttributionExtras.slideViewedExtras] spreads the slide action's BE-injected
+     * `wzrk_*` metadata (or falls back to `wzrk_element_id` / `wzrk_index` basics), and
+     * [ActionAttributionExtras.sanitize] stamps the ND SDK version. The Core SDK then enriches
+     * the event with the unit's own `wzrk_*` keys from its cached unit JSON.
+     *
+     * No-op (returns false) when no CleverTapAPI is wired. When the host Core SDK is too old to
+     * expose the element-viewed method, the call is skipped entirely — we deliberately do NOT
+     * fall back to the unit-level viewed, which would double-count the unit-level impression with
+     * no slide attribution.
+     *
+     * @param unitId The ID of the display unit whose slide was viewed
+     * @param elementId The id of the settled gallery child (slide) — used for the skip log and
+     *                  the fallback payload baked into [extras]
+     * @param index The 0-based index of the settled slide — used for the skip log
+     * @param extras The per-slide attribution extras built by
+     *               [ActionAttributionExtras.slideViewedExtras]; sanitized (and version-stamped)
+     *               here before the reflective call
+     * @return true if the event was pushed successfully, false if no CleverTapAPI is available
+     */
+    @JvmOverloads
+    fun pushSlideViewedEvent(
+        unitId: String,
+        elementId: String,
+        index: Int,
+        extras: Map<String, Any?>? = null
+    ): Boolean {
+        val ct = cleverTapApi ?: return false
+        return try {
+            seedIfNeeded(unitId)
+            invokeSlideViewedEvent(ct, unitId, elementId, index, extras)
+            true
+        } catch (e: Exception) {
+            NDLogger.w(TAG, "pushSlideViewedEvent failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Invoke the element-viewed method with the per-slide attribution payload. Mirrors
+     * [invokeClickedEvent]: resolve the element-aware method, sanitize the caller's extras
+     * (which also stamps the ND SDK version), and hand them to Core SDK as a `HashMap`.
+     * When the method is absent (older Core SDK), the per-slide impression is skipped —
+     * NOT degraded to a unit-level viewed (that would double-count the unit impression).
+     */
+    private fun invokeSlideViewedEvent(
+        ct: CleverTapAPI,
+        unitId: String,
+        elementId: String,
+        index: Int,
+        extras: Map<String, Any?>?
+    ) {
+        val viewedMethod = resolveElementViewedMethod(ct)
+        if (viewedMethod != null) {
+            val sanitized = ActionAttributionExtras.sanitize(extras)
+            viewedMethod.invoke(ct, unitId, HashMap<String, Any>(sanitized))
+            return
+        }
+        NDLogger.d(TAG, "Slide-viewed skipped for $unitId#$index ($elementId) — element-viewed method absent")
+    }
+
+    /**
      * Push a display unit clicked attribution event to the CleverTap Core SDK.
      *
      * When the host Core SDK exposes
@@ -553,6 +653,31 @@ class NativeDisplayBridge private constructor() {
         elementClickedMethod = resolved
         elementClickedResolved = true
         NDLogger.d(TAG, if (resolved != null) "Element-clicked method resolved: $METHOD_ELEMENT_CLICKED(String, HashMap)" else "Element-clicked method absent — legacy fallback active")
+        return resolved
+    }
+
+    /**
+     * Memoised lookup of the element-viewed Core SDK method (FR8 per-slide impression).
+     * The view sibling of [resolveElementClickedMethod] — identical `(String, HashMap)` probe,
+     * one-shot sticky cache (including `null` for absent), and `@Volatile` "value before flag"
+     * write ordering. Present on Core SDK 9.0.0+; absent on older builds, in which case the
+     * per-slide impression is skipped (no unit-level fallback — that would double-count).
+     * The cache is cleared only by [resetReflectionCaches].
+     */
+    private fun resolveElementViewedMethod(ct: CleverTapAPI): Method? {
+        if (elementViewedResolved) return elementViewedMethod
+        val resolved = runCatching {
+            ct.javaClass.getMethod(
+                METHOD_ELEMENT_VIEWED,
+                String::class.java,
+                HashMap::class.java
+            )
+        }.onFailure { e ->
+            NDLogger.d(TAG, "Element-viewed method not found (${ct.javaClass.name}): ${e.message} — per-slide impression skipped")
+        }.getOrNull()
+        elementViewedMethod = resolved
+        elementViewedResolved = true
+        NDLogger.d(TAG, if (resolved != null) "Element-viewed method resolved: $METHOD_ELEMENT_VIEWED(String, HashMap)" else "Element-viewed method absent — per-slide impression skipped")
         return resolved
     }
 
