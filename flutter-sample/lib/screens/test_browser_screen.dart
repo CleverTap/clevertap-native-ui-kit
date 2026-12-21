@@ -305,7 +305,14 @@ class _TestBrowserScreenState extends State<TestBrowserScreen> {
                 ? const Center(child: CircularProgressIndicator())
                 : _config != null
                     ? SingleChildScrollView(
-                        child: NativeDisplayView(config: _config!),
+                        // Key by the selected config so switching to a new
+                        // numbered gallery builds a fresh widget subtree — the
+                        // prior gallery's page/scroll/indicator selection must
+                        // not carry forward to a different config.
+                        child: NativeDisplayView(
+                          key: ValueKey(_testFiles[_currentIndex]),
+                          config: _config!,
+                        ),
                       )
                     : Center(
                         child: Container(

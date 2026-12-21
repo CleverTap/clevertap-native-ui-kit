@@ -134,6 +134,34 @@ const Curve _kScrollCurve = Curves.easeInOut;
   );
 }
 
+/// True when two gallery widgets represent a DIFFERENT unit / slide set — the
+/// signal to reset scroll + impression state to the initial slide (SDK-6497
+/// parity). Android keys a `rememberSaveable` `LazyListState` on
+/// `container.id` + the ordered slide keys (child ids) + `initialPage`
+/// (`rememberGalleryListState`): a NEW unit composing at the same slot changes
+/// those inputs, so a fresh state is created and scroll resets to `initialPage`;
+/// the SAME unit recomposing (e.g. rotation) keeps identical inputs and PRESERVES
+/// position. Flutter reuses a gallery's [State] across such a swap via
+/// `didUpdateWidget`, so the engines call this to decide whether to reset. A
+/// change to any of the three inputs returns true; identical inputs return false
+/// (position preserved, so SDK-6497's keep-position-on-same-unit is not regressed).
+bool _galleryIdentityChanged(
+  NativeDisplayContainer oldNode,
+  GalleryConfig oldConfig,
+  NativeDisplayContainer newNode,
+  GalleryConfig newConfig,
+) {
+  if (oldNode.id != newNode.id) return true;
+  if (oldConfig.initialPage != newConfig.initialPage) return true;
+  final a = oldNode.children;
+  final b = newNode.children;
+  if (a.length != b.length) return true;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].id != b[i].id) return true;
+  }
+  return false;
+}
+
 /// One-line warning when a gallery has duplicate sibling slide ids. Logged at
 /// most once per gallery instance (callers guard with a bool field).
 void _logDuplicateSlideIds(String galleryId) {
@@ -259,6 +287,19 @@ Alignment _indicatorAlignment(String position) =>
       _ => Alignment.bottomCenter,
     };
 
+/// Whether the dot strip lays out as a vertical COLUMN. The dot strip follows the
+/// indicator POSITION, not the gallery's scroll axis (SDK-6498): a strip pinned to
+/// a side (`left` / `right`) stacks as a column; the default / `top` / `bottom`
+/// positions lay out as a horizontal row. Parity with Android's
+/// `RenderGalleryIndicators`:
+///   `val asRow = position != LEFT && position != RIGHT`
+/// A VERTICAL-orientation carousel with the default indicator position therefore
+/// renders a bottom-centre horizontal ROW of dots, not a column over the content.
+bool _indicatorIsColumn(String position) {
+  final p = position.toLowerCase();
+  return p == 'left' || p == 'right';
+}
+
 /// Page-dots overlay. Only the active index differs between builds, so callers
 /// drive it from a [ValueListenableBuilder] on the current page.
 ///
@@ -272,7 +313,7 @@ Widget _buildIndicators(
   IndicatorStyle style,
   int count,
   int currentPage, {
-  required bool isVertical,
+  required bool asColumn,
   bool evenlyCentered = false,
 }) {
   final activeColor =
@@ -301,7 +342,7 @@ Widget _buildIndicators(
 
   return Padding(
     padding: const EdgeInsets.all(8),
-    child: isVertical
+    child: asColumn
         ? Column(
             mainAxisSize: mainAxisSize,
             mainAxisAlignment: mainAxisAlignment,
@@ -537,7 +578,15 @@ class _SnappingGalleryState extends State<_SnappingGallery>
   void didUpdateWidget(_SnappingGallery old) {
     super.didUpdateWidget(old);
     final newChildCount = widget.node.children.length;
-    final structural = newChildCount != _childCount ||
+    // SDK-6497: a NEW unit at the same slot (different node id / slide ids /
+    // initialPage) must reset scroll to the initial slide and re-impress. A
+    // same-unit rebuild (identical ids) keeps the pager position. Count-only
+    // changes already triggered a reset, but same-count-different-ids did not —
+    // identityChanged closes that gap.
+    final identityChanged =
+        _galleryIdentityChanged(old.node, old.config, widget.node, _config);
+    final structural = identityChanged ||
+        newChildCount != _childCount ||
         old.config.autoScrollInterval != _config.autoScrollInterval ||
         old.config.infiniteScroll != _config.infiniteScroll ||
         old.config.initialPage != _config.initialPage;
@@ -552,6 +601,8 @@ class _SnappingGalleryState extends State<_SnappingGallery>
     _currentPage.value = initialPage;
     _pageController =
         PageController(initialPage: initialPage, viewportFraction: _fraction);
+    // Fresh unit: re-arm the initial per-slide impression (build re-schedules it).
+    if (identityChanged) _impressedInitial = false;
     _startAutoScroll();
   }
 
@@ -697,8 +748,8 @@ class _SnappingGalleryState extends State<_SnappingGallery>
             alignment: _indicatorAlignment(style.position),
             child: ValueListenableBuilder<int>(
               valueListenable: _currentPage,
-              builder: (_, page, __) =>
-                  _buildIndicators(style, count, page, isVertical: _isVertical),
+              builder: (_, page, __) => _buildIndicators(style, count, page,
+                  asColumn: _indicatorIsColumn(style.position)),
             ),
           ),
         ),
@@ -792,13 +843,45 @@ class _FlowGalleryState extends State<_FlowGallery>
   @override
   void didUpdateWidget(_FlowGallery old) {
     super.didUpdateWidget(old);
-    if (old.config.autoScrollInterval != _config.autoScrollInterval ||
+    // SDK-6497: a NEW unit at the same slot (different node id / slide ids /
+    // initialPage) must reset scroll to the initial slide and re-impress, so a
+    // reused widget never carries the previous slide/scroll/indicator forward.
+    // A same-unit rebuild (identical ids) preserves position. Android gets this
+    // for free from `rememberGalleryListState`'s keyed `rememberSaveable`; here
+    // the [State] is reused via `didUpdateWidget`, so we reset explicitly.
+    final identityChanged =
+        _galleryIdentityChanged(old.node, old.config, widget.node, _config);
+    if (identityChanged) _resetToInitial();
+    if (identityChanged ||
+        old.config.autoScrollInterval != _config.autoScrollInterval ||
         old.config.infiniteScroll != _config.infiniteScroll ||
         old.node.children.length != _count) {
       _autoScrollTimer?.cancel();
       _autoScrollTimer = null;
       _startAutoScroll();
     }
+  }
+
+  /// Reset to the initial slide after a unit swap: re-point the dots notifier,
+  /// re-arm the initial per-slide impression (the upcoming build re-schedules it),
+  /// and jump the scroller back to the initial slide's leading edge once the fresh
+  /// slide offsets are known. `_slideStarts` is recomputed in the synchronous
+  /// build that follows this call, so the post-frame jump reads the new offsets.
+  void _resetToInitial() {
+    // Own the jump here (so initialPage == 0 also returns to offset 0); keep the
+    // build's own initial-jump path from firing a second, redundant jump.
+    _appliedInitial = true;
+    _impressedInitial = false;
+    final initial =
+        _config.initialPage.clamp(0, math.max(0, _count - 1)).toInt();
+    _currentPage.value = initial;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      final target = (initial >= 0 && initial < _slideStarts.length)
+          ? _clampTarget(_slideStarts[initial])
+          : 0.0;
+      _controller.jumpTo(target);
+    });
   }
 
   @override
@@ -1103,7 +1186,9 @@ class _FlowGalleryState extends State<_FlowGallery>
                 style,
                 count,
                 page,
-                isVertical: _isVertical,
+                // Row/column follows the indicator POSITION, not the scroll axis
+                // (SDK-6498): left/right → column, else → row.
+                asColumn: _indicatorIsColumn(style.position),
                 // Flow modes: centre the dot group on the carousel (bottom-
                 // centre, evenly spaced) instead of anchoring to the scroll
                 // content's leading edge (W7 cross-platform parity with Android).

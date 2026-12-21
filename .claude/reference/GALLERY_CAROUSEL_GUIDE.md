@@ -174,6 +174,32 @@ Behaviour-relevant truths observed while implementing all four platforms:
   row is **evenly spaced and horizontally centered** (bottom-center per `IndicatorStyle.position`
   default) — iOS/Flutter initially left-anchored it with uneven spacing; the centered, even row is
   canonical.
+- **Indicator dot strip row/column follows the indicator POSITION, not the scroll axis
+  (SDK-6498)**: `left` / `right` → a vertical column; the default / `top` / `bottom` → a horizontal
+  row — regardless of `orientation`. A VERTICAL carousel with the default indicator position shows a
+  bottom-center horizontal row of dots, not a column over the content. Android:
+  `asRow = position != LEFT && position != RIGHT`. Flutter drives this from
+  `_indicatorIsColumn(style.position)` (not `_isVertical`); earlier it keyed off the scroll axis and
+  rendered a column over vertical carousels.
+- **Reset scroll + impressions on config change, keyed by slide keys (SDK-6497)**: when a NEW unit
+  composes at the same slot, scroll resets to the initial slide and per-slide impressions re-arm; the
+  SAME unit recomposing (identical slide ids, e.g. rotation) PRESERVES position. The reset key is
+  `(node.id, ordered slide/child ids, initialPage)`. Android gets this from a `rememberSaveable`
+  `LazyListState` keyed on those inputs (`rememberGalleryListState`); iOS resets per unit; Flutter
+  reuses the gallery `State` across the swap via `didUpdateWidget`, so both engines compare the key
+  (`_galleryIdentityChanged`) and reset explicitly (`_resetToInitial` for flow; `PageController`
+  recreated at `initialPage` for snapping). Identical keys must never reset — don't regress
+  keep-position-on-same-unit.
+- **Lazy / unbounded-host sizing — pin the root width up front (SDK-6458 follow-up)**: a root
+  `free_flow` gallery hosted in a lazy / unbounded-height viewport (bounded width, UNBOUNDED height)
+  with no injected parent size can reach the gallery's inner measure with a 0 / unbounded main-axis
+  width, turning off per-slide percent resolution so `40%` slides render full-width. Flutter matches
+  Android with two rules: (a) the root **width falls back to the screen width** when the parent width
+  is unknown (`_resolveRootWidth`; Android never needs this because `BoxWithConstraints` in the
+  vertical-list sample always gives a bounded width, but Flutter hosts can propose unbounded width),
+  and (b) for an `aspectRatio` root, **pin the resolved width with a `SizedBox` before** deriving
+  height — never rely on the `AspectRatio` widget to bound an unbounded width — mirroring Android's
+  `fillMaxWidth(f).aspectRatio(r)` (width first, ratio derives height).
 
 ---
 
