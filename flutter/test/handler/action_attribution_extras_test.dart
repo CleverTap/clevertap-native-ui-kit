@@ -214,4 +214,104 @@ void main() {
       expect(out.keys.toSet(), {'nd_lib_v_name', 'nd_lib_v_code'});
     });
   });
+
+  // slideViewedExtras (FR8 per-slide impression payload) — built the SAME way
+  // element clicks are: spread the slide action's BE wzrk_* metadata, or fall back
+  // to id + index basics. NO action_* click mechanics. The version stamp is NOT
+  // added here (the bridge adds it via sanitize, exactly like the clicked path).
+  // Mirrors android .../ActionAttributionExtrasTest.kt and the iOS equivalent.
+  group('ActionAttributionExtras.slideViewedExtras', () {
+    test('with no action falls back to wzrk_element_id and wzrk_index', () {
+      final out = ActionAttributionExtras.slideViewedExtras(null, 'slide_2', 2);
+
+      expect(out['wzrk_element_id'], 'slide_2');
+      expect(out['wzrk_index'], 2);
+      // Version stamp is added later by sanitize — the helper emits only basics.
+      expect(out.keys.toSet(), {'wzrk_element_id', 'wzrk_index'});
+      expect(out.containsKey('nd_lib_v_name'), isFalse);
+      expect(out.containsKey('nd_lib_v_code'), isFalse);
+    });
+
+    test('fallback types are Core-SDK-friendly scalars (String id, int index)', () {
+      final out = ActionAttributionExtras.slideViewedExtras(null, 'hero', 0);
+
+      expect(out['wzrk_element_id'], isA<String>());
+      expect(out['wzrk_index'], isA<int>());
+      expect(out['wzrk_index'], 0);
+    });
+
+    test('with an action spreads ONLY the BE wzrk metadata and drops mechanics',
+        () {
+      final action = NDAction.fromJson(const {
+        'type': 'open_url',
+        'url': 'https://example.com/slide',
+        'openInBrowser': true,
+        'customTabsEnabled': false,
+        'metadata': {
+          'wzrk_element_id': 'promo_slide',
+          'wzrk_index': '3',
+          'wzrk_act': 'open_url',
+          'wzrk_c2a': 'Shop',
+        },
+      });
+      final out =
+          ActionAttributionExtras.slideViewedExtras(action, 'fallback_id', 99);
+
+      // BE-injected metadata is spread verbatim; its own ids win over fallback.
+      expect(out['wzrk_element_id'], 'promo_slide');
+      expect(out['wzrk_index'], '3');
+      expect(out['wzrk_act'], 'open_url');
+      expect(out['wzrk_c2a'], 'Shop');
+
+      // NONE of the action_* click mechanics may leak onto the impression.
+      expect(out.containsKey('action_type'), isFalse);
+      expect(out.containsKey('action_url'), isFalse);
+      expect(out.containsKey('action_open_in_browser'), isFalse);
+      expect(out.keys.any((k) => k.startsWith('action_')), isFalse);
+      expect(out.containsKey('nd_lib_v_name'), isFalse);
+      // Every emitted key is wzrk_* metadata.
+      expect(out.keys.every((k) => k.startsWith('wzrk_')), isTrue);
+    });
+
+    test('gap-fills wzrk_element_id and wzrk_index when metadata omits them', () {
+      final action = NDAction.fromJson(const {
+        'type': 'custom',
+        'key': 'kv',
+        'value': 'noop',
+        'metadata': {'wzrk_c2a': 'Buy'},
+      });
+      final out = ActionAttributionExtras.slideViewedExtras(action, 'slide_7', 7);
+
+      expect(out['wzrk_c2a'], 'Buy');
+      // Gap-filled from the node id / settled index.
+      expect(out['wzrk_element_id'], 'slide_7');
+      expect(out['wzrk_index'], 7);
+      expect(out.keys.any((k) => k.startsWith('action_')), isFalse);
+    });
+
+    test('an action with no metadata map falls back to basics', () {
+      // Navigate exposes no metadata field — fall back to id + index.
+      final action = NDAction.fromJson(const {
+        'type': 'navigate',
+        'destination': 'profile',
+      });
+      final out = ActionAttributionExtras.slideViewedExtras(action, 'slide_4', 4);
+
+      expect(out['wzrk_element_id'], 'slide_4');
+      expect(out['wzrk_index'], 4);
+      expect(out.keys.toSet(), {'wzrk_element_id', 'wzrk_index'});
+      expect(out.keys.any((k) => k.startsWith('action_')), isFalse);
+    });
+
+    test('sanitized for the bridge gains the version stamp', () {
+      // Mirrors the host boundary: sanitize(slideViewedExtras(...)).
+      final payload = ActionAttributionExtras.sanitize(
+        ActionAttributionExtras.slideViewedExtras(null, 'slide_9', 9),
+      );
+      expect(payload['wzrk_element_id'], 'slide_9');
+      expect(payload['wzrk_index'], 9);
+      expect(payload['nd_lib_v_name'], NDSdkVersion.name);
+      expect(payload['nd_lib_v_code'], NDSdkVersion.code);
+    });
+  });
 }

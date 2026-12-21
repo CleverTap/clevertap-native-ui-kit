@@ -17,7 +17,10 @@ export 'native_display_font.dart'
         NativeDisplayFontContext,
         NativeDisplayFontResolver;
 export 'native_display_scope.dart'
-    show NativeDisplayNotificationClicked, NativeDisplayOpenUrlCallback;
+    show
+        NativeDisplayNotificationClicked,
+        NativeDisplayNotificationSlideViewed,
+        NativeDisplayOpenUrlCallback;
 
 typedef NativeDisplayActionListener = void Function(
     String action, String nodeId, Map<String, dynamic>? params);
@@ -87,6 +90,18 @@ class NativeDisplayView extends StatefulWidget {
   /// `clevertap_plugin.pushDisplayUnitElementClickedEvent(unitId, extras)`.
   final NativeDisplayNotificationClicked? onNotificationClicked;
 
+  /// Fired per gallery slide as it becomes the settled current slide (FR8) when
+  /// [unitId] is non-null/non-empty — the first slide on display, and each slide
+  /// as it settles after scroll/snap/autoscroll/arrow. Deduped once per
+  /// `(unitId, slideIndex)` per impression; re-fires when the unit leaves and
+  /// re-enters the screen. Additive to [onNotificationViewed] (the unit-level
+  /// impression still fires once). Delivers the sanitized
+  /// [ActionAttributionExtras.slideViewedExtras] payload (`wzrk_element_id` /
+  /// `wzrk_index` + the slide action's BE metadata); the host forwards it to
+  /// `clevertap_plugin.pushDisplayUnitViewedEvent(unitId, extras)`
+  /// (viewed-with-extras). Gallery-only — non-gallery units never fire it.
+  final NativeDisplayNotificationSlideViewed? onNotificationSlideViewed;
+
   final NativeDisplayActionListener? actionListener;
   final NativeDisplayComponentListener? componentListener;
 
@@ -129,6 +144,7 @@ class NativeDisplayView extends StatefulWidget {
     this.unitId,
     this.onNotificationViewed,
     this.onNotificationClicked,
+    this.onNotificationSlideViewed,
     this.actionListener,
     this.componentListener,
     this.onOpenUrl,
@@ -187,6 +203,8 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
         NativeDisplayAttribution.instance.onViewed;
     final onClicked = widget.onNotificationClicked ??
         NativeDisplayAttribution.instance.onClicked;
+    final onSlideViewed = widget.onNotificationSlideViewed ??
+        NativeDisplayAttribution.instance.onSlideViewed;
 
     // Optimization: when root has only fixed (dp) dimensions and no aspectRatio,
     // skip LayoutBuilder — constraints are already known from the JSON values.
@@ -203,6 +221,7 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
             styles: _resolvedStyles,
             unitId: widget.unitId,
             onClicked: onClicked,
+            onSlideViewed: onSlideViewed,
             onOpenUrl: widget.onOpenUrl,
             fontFamily: widget.fontFamily,
             fontResolver: widget.fontResolver,
@@ -246,6 +265,7 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
           styles: _resolvedStyles,
           unitId: widget.unitId,
           onClicked: onClicked,
+          onSlideViewed: onSlideViewed,
           onOpenUrl: widget.onOpenUrl,
           fontFamily: widget.fontFamily,
           fontResolver: widget.fontResolver,

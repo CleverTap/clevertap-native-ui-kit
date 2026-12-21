@@ -48,6 +48,10 @@ class NativeDisplaySlot extends StatefulWidget {
   /// Forwarded to [NativeDisplayView.onNotificationClicked].
   final NativeDisplayNotificationClicked? onNotificationClicked;
 
+  /// Forwarded to [NativeDisplayView.onNotificationSlideViewed] — per-slide
+  /// gallery impression (FR8).
+  final NativeDisplayNotificationSlideViewed? onNotificationSlideViewed;
+
   /// Forwarded to [NativeDisplayView.onOpenUrl] — host interceptor for `open_url`
   /// actions (return `true` to handle the URL yourself).
   final NativeDisplayOpenUrlCallback? onOpenUrl;
@@ -75,6 +79,7 @@ class NativeDisplaySlot extends StatefulWidget {
     this.componentListener,
     this.onNotificationViewed,
     this.onNotificationClicked,
+    this.onNotificationSlideViewed,
     this.onOpenUrl,
     this.fontFamily,
     this.fontResolver,
@@ -147,6 +152,7 @@ class _NativeDisplaySlotState extends State<NativeDisplaySlot>
       componentListener: widget.componentListener,
       onNotificationViewed: widget.onNotificationViewed,
       onNotificationClicked: widget.onNotificationClicked,
+      onNotificationSlideViewed: widget.onNotificationSlideViewed,
       onOpenUrl: widget.onOpenUrl,
       fontFamily: widget.fontFamily,
       fontResolver: widget.fontResolver,

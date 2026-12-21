@@ -5,6 +5,9 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart' hide Orientation;
 
 import '../../evaluator/variable_evaluator.dart';
+import '../../handler/action_attribution_extras.dart';
+import '../../internal/viewed_slides_tracker.dart';
+import '../../models/action.dart';
 import '../../models/enums.dart';
 import '../../models/gallery_config.dart';
 import '../../models/layout.dart';
@@ -12,6 +15,7 @@ import '../../models/native_display_node.dart';
 import '../../models/style.dart';
 import '../../utils/color_parser.dart';
 import '../native_display_renderer.dart';
+import '../native_display_scope.dart';
 
 /// GALLERY container entry point. Dispatches to one of three distinct layout
 /// engines based on [GalleryConfig.mode] (parity with Android's
@@ -142,6 +146,67 @@ void _logDuplicateSlideIds(String galleryId) {
   );
 }
 
+/// Shared per-slide impression (FR8) wiring for the gallery engines.
+///
+/// Reads the active `unitId` + per-slide callback from [NativeDisplayScope] and
+/// fires a `Notification Viewed` carrying `wzrk_index` for a slide the first time
+/// it settles as the current slide (deduped via [ViewedSlidesTracker]). Clears the
+/// unit's slide keys on dispose so a scrolled-out-and-back carousel re-fires as a
+/// fresh impression — mirroring the unit-level [ViewedUnitsTracker] lifecycle and
+/// Android's `TrackSlideImpressions`.
+///
+/// Additive to the unit-level "Notification Viewed" (the overall carousel
+/// impression still fires once via `_TrackNotificationViewed`). Gallery-only — no
+/// other container mixes this in. No-op without a `unitId` or a wired callback
+/// (preview / raw-JSON paths with no attribution), matching native gating.
+mixin _SlideImpressions<T extends StatefulWidget> on State<T> {
+  String? _impressUnitId;
+  NativeDisplayNotificationSlideViewed? _impressCallback;
+
+  /// The gallery's slide nodes (each engine supplies `widget.node.children`).
+  List<NativeDisplayNode> get impressChildren;
+
+  /// Refresh the unitId + callback from the scope. Called once per build so the
+  /// out-of-build settle callbacks (scroll end, autoscroll, arrows) see current
+  /// values. The scope is stable per view, so this is effectively free.
+  void syncImpressionContext(BuildContext context) {
+    _impressUnitId = NativeDisplayScope.unitIdOf(context);
+    _impressCallback = NativeDisplayScope.onSlideViewedOf(context);
+  }
+
+  /// Fire a per-slide impression for the settled [index], gated by
+  /// [ViewedSlidesTracker] so it fires at most once per `(unitId, index)` per unit
+  /// impression (swiping back to an already-seen slide does NOT re-fire). No-op
+  /// without a unitId or callback, or for an out-of-range index. The [index] is
+  /// the child index (0-based), already mapped out of any unbounded pager page.
+  void impressSlide(int index) {
+    final unitId = _impressUnitId;
+    final cb = _impressCallback;
+    if (unitId == null || unitId.isEmpty || cb == null) return;
+    final children = impressChildren;
+    if (index < 0 || index >= children.length) return;
+    if (!ViewedSlidesTracker.markViewedIfNew(unitId, index)) return;
+    final node = children[index];
+    // Build attribution the SAME way element clicks do — spread the settled slide
+    // action's BE `wzrk_*` metadata (or fall back to id + index), then stamp the
+    // ND SDK version via sanitize. NO action_* click mechanics (see slideViewedExtras).
+    final action = node.actions?[ActionTriggers.onClick];
+    final extras = ActionAttributionExtras.sanitize(
+      ActionAttributionExtras.slideViewedExtras(action, node.id, index),
+    );
+    cb(unitId, node.id, index, extras);
+  }
+
+  /// Clear this unit's slide keys when the gallery leaves the tree so a genuine
+  /// re-entry re-fires. Called from each engine's [State.dispose].
+  void disposeImpressions() {
+    final unitId = _impressUnitId;
+    if (unitId != null && unitId.isNotEmpty) {
+      ViewedSlidesTracker.remove(unitId);
+    }
+  }
+}
+
 /// Resolve a slide's **main-axis** extent for a flow mode against the resolved
 /// carousel main extent. Percent resolves explicitly (`carousel × value / 100`)
 /// so it never collapses against the scroll view's unbounded main axis.
@@ -160,9 +225,16 @@ double? _slideMainExtent(Dimension? dim, double carouselMain, [double spacing = 
       break;
   }
   if (dim.unit == DimensionUnit.percent) {
-    // Resolve against the content box LESS one inter-item gap so e.g. two 50%
-    // slides plus the gap between them fit exactly instead of overflowing by
-    // `spacing` (the list adds the gap back). free_flow only; grid forces its own.
+    // 100% (and above) must be true edge-to-edge: a hero slide fills the full
+    // carousel extent at rest, with no spacing-sized strip (SDK-6499). Only a
+    // narrower (<100%) slide resolves against the content box LESS one inter-item
+    // gap, so e.g. two 50% slides plus the gap between them fit exactly instead of
+    // overflowing by `spacing` (the list adds the gap back). >100% stays oversized
+    // on purpose. free_flow only; grid forces its own. Parity with Android's
+    // `slideMainAxisDp`.
+    if (dim.value >= 100.0) {
+      return carouselMain * (dim.value / 100.0);
+    }
     final ref = (carouselMain - spacing).clamp(0.0, double.infinity);
     return ref * (dim.value / 100.0);
   }
@@ -385,16 +457,33 @@ class _SnappingGallery extends StatefulWidget {
   State<_SnappingGallery> createState() => _SnappingGalleryState();
 }
 
-class _SnappingGalleryState extends State<_SnappingGallery> {
+class _SnappingGalleryState extends State<_SnappingGallery>
+    with _SlideImpressions<_SnappingGallery> {
   late PageController _pageController;
   Timer? _autoScrollTimer;
   late final ValueNotifier<int> _currentPage;
   late int _childCount;
   double _fraction = 1.0;
   bool _warnedDuplicateIds = false;
+  bool _impressedInitial = false;
 
   GalleryConfig get _config => widget.config;
   bool get _isVertical => _config.orientation == Orientation.vertical;
+
+  @override
+  List<NativeDisplayNode> get impressChildren => widget.node.children;
+
+  /// Settled child index for an impression. In infinite mode the pager page grows
+  /// unbounded, so map it back into `0..count-1` (the same child recurs at many
+  /// page positions, but dedup is keyed by child index).
+  int _settledChildIndex() {
+    final count = widget.node.children.length;
+    if (count == 0) return 0;
+    final raw = (_pageController.hasClients && _pageController.page != null)
+        ? _pageController.page!.round()
+        : _currentPage.value;
+    return raw % count;
+  }
 
   @override
   void initState() {
@@ -468,6 +557,7 @@ class _SnappingGalleryState extends State<_SnappingGallery> {
 
   @override
   void dispose() {
+    disposeImpressions();
     _autoScrollTimer?.cancel();
     _pageController.dispose();
     _currentPage.dispose();
@@ -486,6 +576,18 @@ class _SnappingGalleryState extends State<_SnappingGallery> {
     final config = _config;
     final count = children.length;
     final isVertical = _isVertical;
+
+    // Per-slide impressions (FR8): refresh unitId + callback each build, and
+    // impress the first on-display slide once after the first frame (the pager
+    // does not call onPageChanged for its initial page).
+    syncImpressionContext(context);
+    if (!_impressedInitial) {
+      _impressedInitial = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        impressSlide(_settledChildIndex());
+      });
+    }
 
     // Collision-safe slide keys: duplicate sibling ids must not crash the pager.
     final (slideKeys, hasDuplicateIds) = _slideKeys(children);
@@ -539,7 +641,18 @@ class _SnappingGalleryState extends State<_SnappingGallery> {
       },
     );
 
-    return _wrapChrome(pager, count);
+    // Impress each slide as the pager settles (drag/fling decay, autoscroll
+    // animateToPage). Reading the settled page (not onPageChanged's per-page
+    // emissions) avoids impressing pages a multi-page fling merely passes through.
+    final pagerWithImpressions = NotificationListener<ScrollEndNotification>(
+      onNotification: (_) {
+        impressSlide(_settledChildIndex());
+        return false;
+      },
+      child: pager,
+    );
+
+    return _wrapChrome(pagerWithImpressions, count);
   }
 
   Widget _wrapChrome(Widget pager, int count) {
@@ -634,7 +747,8 @@ class _FlowGallery extends StatefulWidget {
   State<_FlowGallery> createState() => _FlowGalleryState();
 }
 
-class _FlowGalleryState extends State<_FlowGallery> {
+class _FlowGalleryState extends State<_FlowGallery>
+    with _SlideImpressions<_FlowGallery> {
   late final ScrollController _controller;
   Timer? _autoScrollTimer;
   late final ValueNotifier<int> _currentPage;
@@ -643,12 +757,16 @@ class _FlowGalleryState extends State<_FlowGallery> {
   /// resolved carousel extent; read by scroll/snap/arrow/autoscroll callbacks.
   List<double> _slideStarts = const [];
   bool _appliedInitial = false;
+  bool _impressedInitial = false;
   bool _isSettling = false;
   bool _warnedDuplicateIds = false;
 
   GalleryConfig get _config => widget.config;
   bool get _isVertical => _config.orientation == Orientation.vertical;
   int get _count => widget.node.children.length;
+
+  @override
+  List<NativeDisplayNode> get impressChildren => widget.node.children;
 
   /// Snap-to-viewport is opt-in: enabled iff `snapBehavior ∈ {start, end}`.
   /// `none` and the model default `center` mean continuous (no snap), so
@@ -685,6 +803,7 @@ class _FlowGalleryState extends State<_FlowGallery> {
 
   @override
   void dispose() {
+    disposeImpressions();
     _autoScrollTimer?.cancel();
     _controller.removeListener(_onScroll);
     _controller.dispose();
@@ -758,6 +877,13 @@ class _FlowGalleryState extends State<_FlowGallery> {
   }
 
   bool _onScrollEnd(ScrollEndNotification n) {
+    // Per-slide impression (FR8): the scroll has settled — impress the current
+    // settled slide. Fires on EVERY settle regardless of snap (continuous
+    // free_flow carousels still report slide impressions); deduped per slide.
+    // When snap is enabled, the snap animateTo below produces a second settle at
+    // the snapped offset — same nearest index, so no double count.
+    if (_slideStarts.isNotEmpty) impressSlide(_currentIndex());
+
     if (!_snapEnabled || _count <= 1 || _isSettling) return false;
     _isSettling = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -783,6 +909,10 @@ class _FlowGalleryState extends State<_FlowGallery> {
     final children = widget.node.children;
     final config = _config;
     final isVertical = _isVertical;
+
+    // Per-slide impressions (FR8): refresh unitId + callback each build (the
+    // initial impression is scheduled below, once slide offsets are known).
+    syncImpressionContext(context);
 
     // Collision-safe slide keys: duplicate sibling ids must not crash the list.
     final (slideKeys, hasDuplicateIds) = _slideKeys(children);
@@ -876,6 +1006,17 @@ class _FlowGalleryState extends State<_FlowGallery> {
               _controller.jumpTo(_clampTarget(starts[initial]));
             });
           }
+        }
+
+        // Per-slide impression (FR8) for the first on-display slide, once offsets
+        // are known. Scheduled after the initial-jump callback above, so the
+        // settled index reflects the jump when initialPage > 0.
+        if (!_impressedInitial) {
+          _impressedInitial = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            impressSlide(_currentIndex());
+          });
         }
 
         final line = isVertical
