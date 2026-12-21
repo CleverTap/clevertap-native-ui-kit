@@ -282,17 +282,24 @@ data class Action(
 
 // ============ GALLERY ============
 
+// Full field reference + per-mode semantics: ../reference/GALLERY_CAROUSEL_GUIDE.md
 @Serializable
 data class GalleryConfig(
-    val mode: String? = null,
-    val orientation: String? = null,
-    val itemsPerView: Float? = null,
-    val spacing: Spacing? = null,
-    val autoScroll: Boolean? = null,
-    val autoScrollInterval: Int? = null,
-    val pageIndicator: Boolean? = null,
-    val infiniteScroll: Boolean? = null
-)
+    val mode: GalleryMode = GalleryMode.SNAPPING,
+    val orientation: Orientation = Orientation.HORIZONTAL,
+    val snapBehavior: SnapBehavior = SnapBehavior.CENTER,   // snapping
+    val peek: PeekConfig = PeekConfig(),                    // snapping (before/after)
+    val itemsPerView: Float = 1f,                           // free_flow_grid
+    val columns: Int? = null,                               // overrides itemsPerView
+    val spacing: Float = 8f,
+    val showIndicators: Boolean = false,
+    val indicatorStyle: IndicatorStyle? = null,
+    val autoScrollInterval: Long = 0,                       // ms, 0 = off
+    val infiniteScroll: Boolean = false,                   // loop vs stop-at-end
+    val showArrows: Boolean = false,
+    val arrowStyle: ArrowStyle? = null,
+    val initialPage: Int = 0
+) { val effectiveItemsPerView: Float get() = columns?.toFloat() ?: itemsPerView }
 
 @Serializable
 data class DividerConfig(
@@ -560,13 +567,22 @@ struct Action: Codable {
     let params: [String: String]?
 }
 
+// Full field reference + per-mode semantics: ../reference/GALLERY_CAROUSEL_GUIDE.md
 struct GalleryConfig: Codable {
-    let mode: String?
-    let orientation: String?
-    let itemsPerView: Float?
-    let spacing: Spacing?
-    let autoScroll: Bool?
-    let pageIndicator: Bool?
+    var mode: GalleryMode = .snapping
+    var orientation: Orientation = .horizontal
+    var snapBehavior: SnapBehavior = .center      // snapping
+    var peek: PeekConfig = .init()                // snapping (before/after)
+    var itemsPerView: Float = 1                   // free_flow_grid
+    var columns: Int?                             // overrides itemsPerView
+    var spacing: Float = 8
+    var showIndicators: Bool = false
+    var indicatorStyle: IndicatorStyle?
+    var autoScrollInterval: Int = 0               // ms, 0 = off
+    var infiniteScroll: Bool = false              // loop vs stop-at-end
+    var showArrows: Bool = false
+    var arrowStyle: ArrowStyle?
+    var initialPage: Int = 0
 }
 ```
 
@@ -702,13 +718,22 @@ interface Action {
   params?: Record<string, string>;
 }
 
+// Full field reference + per-mode semantics: ../reference/GALLERY_CAROUSEL_GUIDE.md
 interface GalleryConfig {
-  mode?: 'snapping' | 'freeFlow' | 'freeFlowGrid';
+  mode?: 'snapping' | 'free_flow' | 'free_flow_grid';
   orientation?: 'horizontal' | 'vertical';
-  itemsPerView?: number;
-  spacing?: Spacing;
-  autoScroll?: boolean;
-  pageIndicator?: boolean;
+  snapBehavior?: 'none' | 'start' | 'center' | 'end';  // snapping
+  peek?: { before: number; after: number };            // snapping
+  itemsPerView?: number;                                // free_flow_grid
+  columns?: number;                                     // overrides itemsPerView
+  spacing?: number;
+  showIndicators?: boolean;
+  indicatorStyle?: IndicatorStyle;
+  autoScrollInterval?: number;                          // ms, 0 = off
+  infiniteScroll?: boolean;                             // loop vs stop-at-end
+  showArrows?: boolean;
+  arrowStyle?: ArrowStyle;
+  initialPage?: number;
 }
 ```
 

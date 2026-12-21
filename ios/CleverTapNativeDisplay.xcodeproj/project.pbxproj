@@ -39,6 +39,7 @@
 		B021 /* NativeDisplayUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = F021 /* NativeDisplayUnit.swift */; };
 		B022 /* NativeDisplayUnitCacheImpl.swift in Sources */ = {isa = PBXBuildFile; fileRef = F022 /* NativeDisplayUnitCacheImpl.swift */; };
 		B023 /* ReflectionSeeder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F023 /* ReflectionSeeder.swift */; };
+		B032 /* ViewedSlidesTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F032 /* ViewedSlidesTracker.swift */; };
 		B024 /* NativeDisplaySlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F024 /* NativeDisplaySlot.swift */; };
 		B025 /* NativeDisplaySlotCollectionViewCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = F025 /* NativeDisplaySlotCollectionViewCell.swift */; };
 		B026 /* NativeDisplaySlotManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F026 /* NativeDisplaySlotManager.swift */; };
@@ -94,6 +95,7 @@
 		F021 /* NativeDisplayUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDisplayUnit.swift; sourceTree = "<group>"; };
 		F022 /* NativeDisplayUnitCacheImpl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDisplayUnitCacheImpl.swift; sourceTree = "<group>"; };
 		F023 /* ReflectionSeeder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReflectionSeeder.swift; sourceTree = "<group>"; };
+		F032 /* ViewedSlidesTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewedSlidesTracker.swift; sourceTree = "<group>"; };
 		F024 /* NativeDisplaySlot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDisplaySlot.swift; sourceTree = "<group>"; };
 		F025 /* NativeDisplaySlotCollectionViewCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDisplaySlotCollectionViewCell.swift; sourceTree = "<group>"; };
 		F026 /* NativeDisplaySlotManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeDisplaySlotManager.swift; sourceTree = "<group>"; };
@@ -215,6 +217,7 @@
 				F021 /* NativeDisplayUnit.swift */,
 				F022 /* NativeDisplayUnitCacheImpl.swift */,
 				F023 /* ReflectionSeeder.swift */,
+				F032 /* ViewedSlidesTracker.swift */,
 			);
 			path = Bridge;
 			sourceTree = "<group>";
@@ -453,6 +456,7 @@
 				B021 /* NativeDisplayUnit.swift in Sources */,
 				B022 /* NativeDisplayUnitCacheImpl.swift in Sources */,
 				B023 /* ReflectionSeeder.swift in Sources */,
+				B032 /* ViewedSlidesTracker.swift in Sources */,
 				B024 /* NativeDisplaySlot.swift in Sources */,
 				B025 /* NativeDisplaySlotCollectionViewCell.swift in Sources */,
 				B026 /* NativeDisplaySlotManager.swift in Sources */,

@@ -209,24 +209,52 @@ struct TestConfigBrowserView: View {
 
     // MARK: - Helpers
 
-    /// Discover all test-NNN-*.json files present in the app bundle.
+    /// Curated carousel QA configs, pinned to the TOP of the browser in this exact order.
+    /// These are the gallery/carousel showcase configs (free_flow galleries) and intentionally
+    /// replace the legacy `test-*gallery*` fixtures that were removed from the bundle.
+    private static let carouselConfigs: [String] = [
+        "carousel-01-rounded-polished",
+        "carousel-02-squared-corners",
+        "carousel-03-mixed-sizes",
+        "carousel-04-snap-start",
+        "carousel-05-snap-end",
+        "carousel-06-chrome-arrows-loop",
+        "carousel-07-vertical",
+        "carousel-08-hero-edge-to-edge",
+        "carousel-09-image-background",
+        "carousel-10-edge-duplicate-ids",
+        "carousel-11-edge-empty",
+        "carousel-12-tall-cards",
+        "carousel-13-tall-fullwidth",
+        "carousel-14-freeflow-nodots",
+        "carousel-15-banners",
+        "carousel-16-banners-fullwidth",
+        "carousel-17-banners-nodots",
+    ]
+
+    /// Discover all config files to show in the browser.
+    ///
+    /// Ordering: the curated carousel configs come first (in `carouselConfigs` order),
+    /// followed by the dynamically-discovered `test-NNN-*.json` fixtures (sorted).
     ///
     /// Searches two locations and merges results (deduplicating by filename):
     ///   1. `<bundle>/TestConfigs/` — the standard folder group used by the Xcode project
-    ///   2. `<bundle root>/` — fallback for test files added directly at the bundle root
+    ///   2. `<bundle root>/` — fallback for configs added directly at the bundle root
     private func discoverTestFiles() -> [String] {
         guard let resourcePath = Bundle.main.resourcePath else { return [] }
         let fileManager = FileManager.default
         var seen = Set<String>()
-        var results: [String] = []
+        var testResults: [String] = []
+        var present = Set<String>()
 
         // Helper: collect matching filenames from a directory path
         func collect(from directoryPath: String) {
             guard let files = try? fileManager.contentsOfDirectory(atPath: directoryPath) else { return }
-            for file in files where file.hasPrefix("test-") && file.hasSuffix(".json") {
+            for file in files where file.hasSuffix(".json") {
                 let name = (file as NSString).deletingPathExtension
-                if seen.insert(name).inserted {
-                    results.append(name)
+                present.insert(name)
+                if file.hasPrefix("test-"), seen.insert(name).inserted {
+                    testResults.append(name)
                 }
             }
         }
@@ -234,10 +262,12 @@ struct TestConfigBrowserView: View {
         // 1. TestConfigs subfolder (primary location)
         collect(from: (resourcePath as NSString).appendingPathComponent("TestConfigs"))
 
-        // 2. Bundle root (fallback for files not inside the TestConfigs group)
+        // 2. Bundle root (fallback for configs added directly at the bundle root)
         collect(from: resourcePath)
 
-        return results.sorted()
+        // Carousel configs pinned at the top (only those actually bundled), then sorted test fixtures.
+        let carousel = Self.carouselConfigs.filter { present.contains($0) }
+        return carousel + testResults.sorted()
     }
 
     /// Extract the numeric portion from a filename like "test-121-some-description" -> "121"

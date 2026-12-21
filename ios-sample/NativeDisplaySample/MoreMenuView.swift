@@ -22,6 +22,9 @@ struct MoreMenuView: View {
             NavigationLink("🏠 Home Screen") {
                 HomeScreenView()
             }
+            NavigationLink("🎠 Free-flow Carousel Parity") {
+                FreeFlowCarouselParityView()
+            }
         }
         .navigationTitle("More")
     }
