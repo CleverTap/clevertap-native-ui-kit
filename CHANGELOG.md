@@ -11,38 +11,32 @@ name the platform. Git tags follow the per-platform convention: iOS and Android
 use a bare semver tag (e.g. `1.0.0`); React Native and Flutter use a prefixed tag
 (e.g. `react-native-v1.0.0`).
 
-## [iOS & Android 1.1.0] - 2026-12-19
+## [iOS & Android 1.1.0] - 2026-12-21
 
-Gallery / carousel release.
+**Official support for Native Display carousels.** Dashboard-authored carousels now
+render as fully native UI on Android and iOS — no WebViews — with per-slide layouts,
+chrome, and attribution handled by the SDK.
 
 ### Added
 
-- **Free-flow gallery carousel** for dashboard-authored campaigns. In `free_flow`
-  mode each slide keeps its own `width` — a `percent` width resolves against the
-  carousel content width — so slides of different widths sit side by side and
-  neighbours peek. Pairs with `showIndicators` page dots and `snapBehavior`
-  (`none` / `start` / `center` / `end`) for optional snap-to-slide.
-- **Per-slide impressions.** In addition to the single carousel-level
-  `Notification Viewed`, the SDK now fires a `Notification Viewed` for each slide
-  as it settles into view, attributed with `wzrk_element_id` (the slide id) and
-  `wzrk_index` (0-based slide index), so reporting can count which slides were
-  actually seen. De-duplicated per slide per impression; re-fires when the unit
+- **Carousel (gallery) rendering.** Build horizontal or vertical carousels from a
+  single JSON config. In free-flow mode each slide keeps its own `width` — a
+  `percent` width resolves against the carousel content width — so slides of
+  different widths sit side by side with neighbours peeking, and a full-width
+  (`100%`) slide fills the carousel edge to edge. Supports page indicators
+  (`showIndicators`), optional snap-to-slide (`snapBehavior`: `none` / `start` /
+  `center` / `end`), navigation arrows, auto-scroll, and looping. The carousel
+  settles cleanly at the end so the last slide and its indicator dot are always
+  reachable, keeps its position across recomposition and rotation, and renders
+  the full range of slide text styling (including bold, italic, and bold-italic).
+- **Per-slide impression analytics.** Alongside the carousel-level
+  `Notification Viewed`, the SDK reports a `Notification Viewed` for each slide as
+  it settles into view — attributed with `wzrk_element_id` (slide id) and
+  `wzrk_index` (0-based slide index) — so reporting can measure which slides were
+  actually seen. De-duplicated per slide per impression; re-counts when the unit
   leaves and re-enters the screen. Requires CleverTap Core SDK **Android 9.0.0+**
-  / **iOS 7.9.0+** — on older Core versions the per-slide event is skipped
-  (no crash) and the carousel-level `Notification Viewed` still fires.
-
-### Fixed
-
-- Free-flow slides declared at `100%` width now render edge-to-edge, with no
-  residual trailing gap.
-- Free-flow carousels hold at the physical end of the list, so the last slide
-  stays fully visible and its page-indicator dot is reachable.
-- Gallery scroll position is preserved across recomposition and configuration
-  changes (e.g. rotation).
-- The page-indicator row lays out and aligns according to the configured
-  indicator position rather than the scroll axis.
-- **iOS:** text styled bold *and* italic together now renders with both traits
-  applied.
+  / **iOS 7.9.0+**; on older Core versions per-slide reporting is skipped (no
+  crash) while the carousel-level `Notification Viewed` continues to fire.
 
 ## [iOS 1.0.1] - 2026-11-23
 
