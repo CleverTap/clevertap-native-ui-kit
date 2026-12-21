@@ -1,6 +1,6 @@
 Pod::Spec.new do |spec|
   spec.name         = "CleverTapNativeDisplay"
-  spec.version      = "1.0.1"
+  spec.version      = "1.1.0"
   spec.summary      = "Server-driven UI framework for native mobile interfaces"
   spec.description  = <<-DESC
     CleverTapNativeDisplay is a server-driven UI framework that renders native

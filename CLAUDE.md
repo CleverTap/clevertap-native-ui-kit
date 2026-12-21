@@ -56,7 +56,7 @@ theme (optional) | styleClasses (optional) | variables (optional) | root (requir
 | `VERTICAL` | Stack children vertically |
 | `HORIZONTAL` | Stack children horizontally |
 | `BOX` | Overlay / absolute positioning |
-| `GALLERY` | Scrollable carousel — modes: `SNAPPING` `FREE_FLOW` `FREE_FLOW_GRID` |
+| `GALLERY` | Scrollable carousel — modes: `SNAPPING` (full-page pager) `FREE_FLOW` (per-slide % width + peek — dashboard carousel) `FREE_FLOW_GRID` (uniform `itemsPerView`). Full behaviour, dashboard contract, and cross-platform fixes → `.claude/reference/GALLERY_CAROUSEL_GUIDE.md` |
 
 ---
 
@@ -84,7 +84,7 @@ theme (optional) | styleClasses (optional) | variables (optional) | root (requir
 
 > **⚠️ Dashboard constraint — `percent` and `aspectRatio` only**: The CleverTap dashboard generates JSON using only `percent` dimensions and `aspectRatio`. Fixed units (`dp`, `sp`, `px`) and specials (`wrap_content`, `match_parent`) are SDK-only — they exist for programmatic JSON and backward compatibility but are **not emitted by the dashboard**. New platform implementations must support all types correctly, but real dashboard payloads will only ever contain `percent` + `aspectRatio`.
 
-> **⚠️ aspectRatio overrides percent dimensions**: When `aspectRatio` is set on a node, the node uses **full available parent width** and derives height = `parentWidth / aspectRatio`. Any `width.percent` or `height.percent` value is **ignored**. `aspectRatio` is only skipped when BOTH `width` AND `height` are fixed (dp/sp/px) simultaneously. This is consistent across Android (Compose modifier ordering), iOS (SwiftUI frame), and Flutter (AspectRatio widget).
+> **⚠️ aspectRatio derives height from the resolved width**: When `aspectRatio` is set on a node, the node resolves its **width** against the parent — honoring `width.percent` / `match_parent` as usual — and derives height = `resolvedWidth / aspectRatio`. Any explicit `height.percent` value is **ignored** (height comes from the ratio). In the rare height-only case (`width` absent, `height` set) the inverse applies: height is resolved and width is derived. `aspectRatio` is only skipped when BOTH `width` AND `height` are fixed (dp/sp/px) simultaneously. This mirrors the SDK root contract (root height = width / aspectRatio) and is consistent across Android (Compose modifier ordering: `fillMaxWidth(f).aspectRatio(r)`), iOS (SwiftUI frame), and Flutter (AspectRatio widget).
 
 **Arrangement strategies** (all lowercase in JSON): `spaced` `space_between` `space_evenly` `space_around` `start` `center` `end`
 
@@ -253,6 +253,8 @@ Read these files on-demand — only when your task requires the detail. Do not l
 |------|-----------|
 | `.claude/reference/CLAUDE_CODE_REFERENCE_ACTUAL.md` | Implementing any feature; verifying type definitions or schema rules |
 | `.claude/reference/COMPONENTS_GUIDE.md` | Writing JSON for containers/elements; GIF or VIDEO-specific behaviour |
+| `.claude/reference/GALLERY_CAROUSEL_GUIDE.md` | **Source of truth** for any GALLERY/carousel work — modes, `galleryConfig`, per-slide width/height, dashboard contract, and the cross-platform fixes to make |
+| `.claude/reference/ANIMATION_GUIDE.md` | **Source of truth** for the `animation` block — types, easing, wire values, the invalid-value resilience contract, and cross-platform parity |
 | `.claude/reference/JSON_STRUCTURE_REFERENCE.md` | Generating or validating test JSON; unsure about schema rules |
 | `.claude/reference/STYLE_THEMING_GUIDE.md` | Working on styles, themes, backgrounds, or cross-platform consistency |
 | `.claude/reference/CLAUDE_CODE_PATTERNS.md` | Implementing parser, StyleResolver, VariableEvaluator, or layout calculation |

@@ -39,6 +39,18 @@ import Foundation
         interactionType: InteractionType,
         hasServerAction: Bool
     ) -> Bool
+
+    /// Called when a gallery slide is impressed — it has become the settled
+    /// current slide (first slide on display, and each subsequent slide as it
+    /// settles via scroll / snap / autoscroll / arrow). Fired once per
+    /// `(unitId, index)` per unit impression (FR8); a re-entry of the unit
+    /// re-fires. This is an observation hook only — it does not intercept.
+    /// Optional with a default no-op, so adopting it is non-breaking.
+    /// - Parameters:
+    ///   - unitId: The `wzrk_id` of the display unit.
+    ///   - index: The 0-based index of the impressed slide.
+    ///   - elementId: The gallery child (slide) id.
+    @objc optional func onDisplaySlideViewed(unitId: String, index: Int, elementId: String)
 }
 
 /// Default/optional methods.

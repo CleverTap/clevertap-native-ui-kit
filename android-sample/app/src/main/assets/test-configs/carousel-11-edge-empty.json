@@ -1,0 +1,49 @@
+{
+  "version": "1.0",
+  "theme": {
+    "id": "default"
+  },
+  "root": {
+    "type": "container",
+    "id": "root",
+    "containerType": "gallery",
+    "layout": {
+      "width": {
+        "value": 100,
+        "unit": "percent"
+      },
+      "height": {
+        "value": 100,
+        "unit": "percent"
+      },
+      "padding": {
+        "all": 8
+      },
+      "aspectRatio": 1.5
+    },
+    "style": {
+      "background": {
+        "type": "linear_gradient",
+        "angle": 60,
+        "colors": [
+          "#1F1C2C",
+          "#928DAB"
+        ]
+      },
+      "borderRadius": {
+        "value": 6,
+        "unit": "percent"
+      }
+    },
+    "animation": {
+      "type": "none",
+      "duration": 1000
+    },
+    "galleryConfig": {
+      "mode": "free_flow",
+      "spacing": 10,
+      "showIndicators": true
+    },
+    "children": []
+  }
+}
