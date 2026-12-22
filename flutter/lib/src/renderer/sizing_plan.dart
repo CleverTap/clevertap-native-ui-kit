@@ -13,7 +13,7 @@ import '../models/layout.dart';
 /// (`ModifierExtensions.kt`) so Flutter sizes a node identically.
 ///
 /// * [aspectRatioActive] — aspectRatio is present, `> 0`, and width/height are
-///   NOT both fixed (dp/px). When active, the driving dimension is applied and
+///   NOT both fixed (dp/sp/px). When active, the driving dimension is applied and
 ///   the other is derived from the ratio.
 /// * [ratio] — the aspect ratio to apply (non-null iff [aspectRatioActive]).
 /// * [heightDriven] — the rare height-only + aspectRatio case
@@ -70,19 +70,21 @@ class SizingPlan {
 bool _isFixed(Dimension? dim) =>
     dim != null &&
     dim.special == null &&
-    (dim.unit == DimensionUnit.dp || dim.unit == DimensionUnit.px);
+    (dim.unit == DimensionUnit.dp ||
+        dim.unit == DimensionUnit.sp ||
+        dim.unit == DimensionUnit.px);
 
 /// Resolve the [SizingPlan] for a [Layout], without touching any widget state.
 ///
 /// Rule (mirrors the SDK root contract — root height already derives as
 /// `width / aspectRatio`): when `aspectRatio` is set AND width/height are NOT
-/// both fixed (dp/px), the node resolves its **width** against the parent
+/// both fixed (dp/sp/px), the node resolves its **width** against the parent
 /// (honoring `width` percent / `match_parent`) and **derives height from the
 /// ratio** (`height = resolvedWidth / aspectRatio`), ignoring any explicit
 /// `height` percent. The rare height-only + aspectRatio case inverts: the
 /// height is resolved and the width is derived.
 ///
-/// aspectRatio is skipped only when BOTH width AND height are fixed (dp/px)
+/// aspectRatio is skipped only when BOTH width AND height are fixed (dp/sp/px)
 /// simultaneously — then both dimensions are honored as-is.
 SizingPlan resolveSizingPlan(Layout? layout) {
   if (layout == null) return SizingPlan.independent;

@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   Dimension pct(double v) => Dimension(value: v, unit: DimensionUnit.percent);
   Dimension dp(double v) => Dimension(value: v, unit: DimensionUnit.dp);
+  Dimension sp(double v) => Dimension(value: v, unit: DimensionUnit.sp);
 
   group('resolveSizingPlan', () {
     // 1. width% + height% + aspectRatio => width honored, height derived, height% ignored.
@@ -71,6 +72,31 @@ void main() {
       expect(plan.heightDriven, isFalse, reason: 'width-driven');
       expect(plan.applyWidth, isTrue);
       expect(plan.applyHeight, isFalse, reason: 'height derived, not applied');
+    });
+
+    // R8: sp must count as a fixed unit (like dp/px). Previously `_isFixed`
+    // skipped sp while the renderer's fixed-size path treated sp as fixed, so a
+    // both-sp + aspectRatio node fell into the aspectRatio branch AND then the
+    // driving sp size was never applied — dropping both sizes.
+    test('both fixed sp dimensions with aspectRatio skips ratio, honors both', () {
+      final plan = resolveSizingPlan(
+        Layout(width: sp(100), height: sp(50), aspectRatio: 2),
+      );
+
+      expect(plan.aspectRatioActive, isFalse,
+          reason: 'sp counts as fixed → both fixed → aspectRatio skipped');
+      expect(plan.ratio, isNull);
+      expect(plan.applyWidth, isTrue);
+      expect(plan.applyHeight, isTrue);
+    });
+
+    test('single sp dim + aspectRatio stays active (width-driven)', () {
+      final plan = resolveSizingPlan(Layout(width: sp(100), aspectRatio: 2));
+      expect(plan.aspectRatioActive, isTrue,
+          reason: 'one fixed dim does not disable aspectRatio');
+      expect(plan.heightDriven, isFalse);
+      expect(plan.applyWidth, isTrue);
+      expect(plan.applyHeight, isFalse);
     });
 
     // --- Regression / edge guards ---

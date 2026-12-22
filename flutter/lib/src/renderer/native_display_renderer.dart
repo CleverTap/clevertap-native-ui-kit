@@ -172,11 +172,29 @@ class NativeDisplayRenderer extends StatelessWidget {
 
     final plan = resolveSizingPlan(layout);
 
-    // AspectRatio derives the non-driving dimension from the driving one. The
-    // driving dimension (width%, or height% for the inverse case) is resolved
-    // by the parent container; we only add the ratio so the other side follows.
+    // AspectRatio derives the non-driving dimension from the driving one.
     if (plan.aspectRatioActive) {
-      return AspectRatio(aspectRatio: plan.ratio!, child: child);
+      Widget boxed = AspectRatio(aspectRatio: plan.ratio!, child: child);
+      // When the DRIVING dimension is a fixed unit (dp/sp/px), apply it HERE so
+      // the ratio derives the other side from a concrete size — e.g.
+      // `{width:200dp, aspectRatio:2}` must render 200×100, not fill the parent.
+      // (Parity with Android's `width(value.dp).aspectRatio(r)` ordering.) When
+      // the driver is a percent / match_parent, it is resolved by the parent
+      // container instead (FractionallySizedBox / Positioned / explicit SizedBox),
+      // so we leave it alone here to avoid double-sizing.
+      final driver = plan.heightDriven ? layout.height : layout.width;
+      final driverIsFixed = driver != null &&
+          driver.special == null &&
+          driver.unit != DimensionUnit.percent &&
+          driver.value > 0;
+      if (driverIsFixed) {
+        boxed = SizedBox(
+          width: plan.heightDriven ? null : driver.value,
+          height: plan.heightDriven ? driver.value : null,
+          child: boxed,
+        );
+      }
+      return boxed;
     }
 
     // No active aspectRatio: honor fixed (dp/sp/px) dimensions directly.

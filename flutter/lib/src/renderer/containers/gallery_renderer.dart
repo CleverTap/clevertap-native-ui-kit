@@ -269,6 +269,39 @@ double? _slideMainExtent(Dimension? dim, double carouselMain, [double spacing = 
   return null; // dp/sp/px are definite — leave to the child's own sizing.
 }
 
+/// Definite main-axis extent for the leading-edge **offset** prefix sum.
+///
+/// Unlike [_slideMainExtent] (which returns null for dp/sp/px so the child
+/// self-sizes via its own renderer), this returns the KNOWN extent for the offset
+/// math so the prefix sum is correct: `percent` / `match_parent` resolve against
+/// [carouselMain], and dp/sp/px contribute their definite value. Previously the
+/// offsets reused [_slideMainExtent] and counted every dp/sp/px/wrap_content slide
+/// as 0 wide, so every later start offset was wrong (e.g. a dp chip list's arrows
+/// moved only one `spacing`).
+///
+/// Returns null only when the extent is genuinely unknown at build time
+/// (`wrap_content`, or an aspectRatio-derived main axis). Those slides are refined
+/// to their real measured size post-frame (see `_FlowGalleryState._remeasureStarts`).
+double? _slideOffsetExtent(Dimension? dim, double carouselMain, [double spacing = 0]) {
+  if (dim == null) return null;
+  switch (dim.special) {
+    case SpecialDimension.matchParent:
+      return carouselMain;
+    case SpecialDimension.wrapContent:
+      return null;
+    case null:
+      break;
+  }
+  if (dim.unit == DimensionUnit.percent) {
+    if (dim.value >= 100.0) {
+      return carouselMain * (dim.value / 100.0);
+    }
+    final ref = (carouselMain - spacing).clamp(0.0, double.infinity);
+    return ref * (dim.value / 100.0);
+  }
+  return dim.value; // dp/sp/px are definite values.
+}
+
 /// Full-height default (guide §4.1 / D1): a slide fills the full carousel
 /// cross-axis unless it declares its own cross-axis size or an `aspectRatio`
 /// (which derives the cross extent from the main extent). Horizontal galleries
@@ -544,8 +577,12 @@ class _SnappingGalleryState extends State<_SnappingGallery>
     _autoScrollTimer = Timer.periodic(Duration(milliseconds: interval), (_) {
       if (!mounted) return;
       final current = _currentPage.value;
+      // In infinite mode the pager has an unbounded itemCount and `_currentPage`
+      // is the RAW (unbounded) page, so just advance it by one — a modulo wrap
+      // (`(current+1) % count`) would jump the pager BACKWARD (e.g. page 5 → 0)
+      // instead of scrolling forward. The displayed child is `rawPage % count`.
       final next = _config.infiniteScroll
-          ? (current + 1) % _childCount
+          ? current + 1
           : (current + 1 < _childCount ? current + 1 : current);
       if (next != current) {
         _pageController.animateToPage(next,
@@ -556,6 +593,16 @@ class _SnappingGalleryState extends State<_SnappingGallery>
 
   /// Recreate the controller when the peek-derived viewport fraction changes
   /// (the fraction depends on the measured viewport, only known at layout time).
+  ///
+  /// LIMITATION (D1): [PageView] centres each page within `viewportFraction`, so
+  /// it can only express a SYMMETRIC peek. Android's snapping gallery uses a
+  /// `LazyRow` with `PaddingValues(start = peekBefore, end = peekAfter)` and can
+  /// honour an asymmetric peek; Flutter's `PageView` has no asymmetric content
+  /// padding, so we fold `peek.before + peek.after` into one symmetric fraction.
+  /// Result: `{before:0, after:60}` and `{before:30, after:30}` render alike here.
+  /// A faithful asymmetric peek would require rebuilding snapping on a
+  /// scroll+snap surface (like the flow engine) — tracked as a follow-up; the
+  /// snapping engine is otherwise intentionally left unchanged.
   void _ensureFraction(double viewport) {
     final peek = _config.peek.before + _config.peek.after;
     final target = (viewport <= 0 || peek <= 0)
@@ -696,7 +743,10 @@ class _SnappingGalleryState extends State<_SnappingGallery>
     // animateToPage). Reading the settled page (not onPageChanged's per-page
     // emissions) avoids impressing pages a multi-page fling merely passes through.
     final pagerWithImpressions = NotificationListener<ScrollEndNotification>(
-      onNotification: (_) {
+      onNotification: (n) {
+        // Ignore settles from scrollables nested inside a slide (depth > 0); only
+        // the pager's own settle (depth 0) counts as a slide impression.
+        if (n.depth != 0) return false;
         impressSlide(_settledChildIndex());
         return false;
       },
@@ -724,15 +774,12 @@ class _SnappingGalleryState extends State<_SnappingGallery>
               isVertical: _isVertical,
               prevEnabled: config.infiniteScroll || page > 0,
               nextEnabled: config.infiniteScroll || page < count - 1,
-              onPrev: () => _animateToPage(
-                config.infiniteScroll && page == 0
-                    ? count - 1
-                    : math.max(0, page - 1),
-              ),
+              // `page` is the RAW pager page (unbounded in infinite mode).
+              onPrev: () => _animateToPage(math.max(0, page - 1)),
               onNext: () => _animateToPage(
-                config.infiniteScroll && page == count - 1
-                    ? 0
-                    : math.min(count - 1, page + 1),
+                // Infinite: keep advancing the raw page. A `min(count-1, page+1)`
+                // cap would jump BACKWARD once the raw page passed count-1.
+                config.infiniteScroll ? page + 1 : math.min(count - 1, page + 1),
               ),
             ),
           ),
@@ -804,9 +851,15 @@ class _FlowGalleryState extends State<_FlowGallery>
   Timer? _autoScrollTimer;
   late final ValueNotifier<int> _currentPage;
 
-  /// Leading-edge scroll offset of each slide. Recomputed each build from the
-  /// resolved carousel extent; read by scroll/snap/arrow/autoscroll callbacks.
+  /// Leading-edge scroll offset of each slide. Seeded each build from the known
+  /// slide extents and then refined to the real measured sizes post-frame
+  /// (`_remeasureStarts`); read by scroll/snap/arrow/autoscroll callbacks.
   List<double> _slideStarts = const [];
+
+  /// Per-slide measurement keys so the real rendered extent of each slide (incl.
+  /// `wrap_content` / aspectRatio-derived slides, unknown at build time) can be
+  /// read back after layout to build exact leading-edge offsets.
+  List<GlobalKey> _measureKeys = const [];
   bool _appliedInitial = false;
   bool _impressedInitial = false;
   bool _isSettling = false;
@@ -971,6 +1024,33 @@ class _FlowGalleryState extends State<_FlowGallery>
     return target.clamp(0.0, max < 0 ? 0.0 : max);
   }
 
+  /// Rebuild [_slideStarts] from each slide's REAL measured main-axis extent
+  /// (read via [_measureKeys]) so offsets are exact even for slides whose extent
+  /// is unknown at build time (`wrap_content`, aspectRatio-derived). Offsets are
+  /// Row-relative (leading cursor starts at 0; any grid centring peek is the
+  /// scroll view's own padding, not an offset). Scheduled post-frame each build;
+  /// a no-op when nothing changed (so percent/dp slides, already exact at build
+  /// time, don't thrash). Updates the dots notifier when offsets shift.
+  void _remeasureStarts() {
+    if (!mounted || _measureKeys.isEmpty) return;
+    final starts = <double>[];
+    var cursor = 0.0;
+    var changed = _measureKeys.length != _slideStarts.length;
+    for (var i = 0; i < _measureKeys.length; i++) {
+      starts.add(cursor);
+      if (!changed && (cursor - _slideStarts[i]).abs() > 0.5) changed = true;
+      final ro = _measureKeys[i].currentContext?.findRenderObject();
+      final extent = (ro is RenderBox && ro.hasSize)
+          ? (_isVertical ? ro.size.height : ro.size.width)
+          : 0.0;
+      cursor += extent + _config.spacing;
+    }
+    if (changed) {
+      _slideStarts = starts;
+      if (_controller.hasClients) _currentPage.value = _currentIndex();
+    }
+  }
+
   void _animateToIndex(int index) {
     if (!_controller.hasClients || _slideStarts.isEmpty) return;
     final i = index.clamp(0, _slideStarts.length - 1);
@@ -995,6 +1075,11 @@ class _FlowGalleryState extends State<_FlowGallery>
   }
 
   bool _onScrollEnd(ScrollEndNotification n) {
+    // Only react to THIS gallery's own scroll view (depth 0). A scrollable nested
+    // INSIDE a slide bubbles its own ScrollEndNotification up with depth > 0 —
+    // acting on it would impress/snap the carousel on an inner scroll settle.
+    if (n.depth != 0) return false;
+
     // Per-slide impression (FR8): the scroll has settled — impress the current
     // settled slide. Fires on EVERY settle regardless of snap (continuous
     // free_flow carousels still report slide impressions); deduped per slide.
@@ -1040,6 +1125,12 @@ class _FlowGalleryState extends State<_FlowGallery>
       _logDuplicateSlideIds(widget.node.id);
     }
 
+    // Stable measurement keys (one per slide), regenerated only when the child
+    // count changes so the keys stay attached across ordinary rebuilds.
+    if (_measureKeys.length != children.length) {
+      _measureKeys = [for (var i = 0; i < children.length; i++) GlobalKey()];
+    }
+
     final content = LayoutBuilder(
       builder: (ctx, constraints) {
         final mainBounded = isVertical
@@ -1068,17 +1159,29 @@ class _FlowGalleryState extends State<_FlowGallery>
         }
 
         // Build slides + compute leading-edge offsets (prefix sums).
+        //
+        // The cursor starts at 0 (Row-relative offsets): the grid centring peek
+        // is applied as the scroll view's own leading PADDING, so adding it to the
+        // cursor too would double-count it and shift snap/arrow targets off-centre.
         final slides = <Widget>[];
         final starts = <double>[];
-        var cursor = leadingPad;
+        var cursor = 0.0;
         for (var i = 0; i < children.length; i++) {
           final child = children[i];
+          final dimMain =
+              isVertical ? child.layout?.height : child.layout?.width;
+          // Box-sizing extent: null for dp/sp/px/wrap so the child self-sizes.
           final double? mainExtent = widget.grid
               ? gridExtent
               : (mainBounded
-                  ? _slideMainExtent(
-                      isVertical ? child.layout?.height : child.layout?.width,
-                      carouselMain, config.spacing)
+                  ? _slideMainExtent(dimMain, carouselMain, config.spacing)
+                  : null);
+          // Offset extent: definite value for the prefix sum (dp/sp/px included);
+          // null only when genuinely unknown (wrap/aspectRatio) → measured later.
+          final double? offsetExtent = widget.grid
+              ? gridExtent
+              : (mainBounded
+                  ? _slideOffsetExtent(dimMain, carouselMain, config.spacing)
                   : null);
           final fillCross =
               crossBounded && _shouldFillCross(child, horizontal: !isVertical);
@@ -1102,9 +1205,14 @@ class _FlowGalleryState extends State<_FlowGallery>
           }
 
           starts.add(cursor);
-          cursor += (mainExtent ?? 0.0) + config.spacing;
+          cursor += (offsetExtent ?? 0.0) + config.spacing;
 
-          slides.add(RepaintBoundary(key: slideKeys[i], child: slide));
+          // KeyedSubtree carries the GlobalKey used to read this slide's real
+          // rendered extent post-frame (no extra render object of its own).
+          slides.add(RepaintBoundary(
+            key: slideKeys[i],
+            child: KeyedSubtree(key: _measureKeys[i], child: slide),
+          ));
           if (config.spacing > 0 && i < children.length - 1) {
             slides.add(SizedBox(
               width: isVertical ? null : config.spacing,
@@ -1114,6 +1222,10 @@ class _FlowGalleryState extends State<_FlowGallery>
         }
         _slideStarts = starts;
 
+        // Refine offsets to the slides' real measured extents (scheduled first so
+        // the initial-jump / impression callbacks below read the corrected field).
+        WidgetsBinding.instance.addPostFrameCallback((_) => _remeasureStarts());
+
         // Jump to the initial page once, after offsets are known.
         if (!_appliedInitial) {
           _appliedInitial = true;
@@ -1122,7 +1234,10 @@ class _FlowGalleryState extends State<_FlowGallery>
           if (initial > 0) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted || !_controller.hasClients) return;
-              _controller.jumpTo(_clampTarget(starts[initial]));
+              final target = initial < _slideStarts.length
+                  ? _slideStarts[initial]
+                  : starts[initial];
+              _controller.jumpTo(_clampTarget(target));
             });
           }
         }
