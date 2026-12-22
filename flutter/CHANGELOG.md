@@ -25,6 +25,13 @@ render as fully native Flutter widgets, at parity with the Android and iOS SDKs.
 
 ### Fixed
 
+- Per-slide `Notification Viewed` now fires for every visible slide, including the
+  last two at the carousel's physical end (no longer skips the 2nd-last slide of a
+  peek carousel).
+- Per-slide `Notification Viewed` carries only the slide identity —
+  `wzrk_element_id` and a numeric `wzrk_index` — and no longer inherits a slide
+  button's click-action metadata (`wzrk_act` / `wzrk_data`) or a string index. Click
+  attribution rides the `Notification Clicked` event, not the view.
 - `free_flow` slides no longer stretch full-width when the host gives the root gallery
   unbounded width (screen-width fallback + aspect-ratio width pinning) — parity with
   native sizing.

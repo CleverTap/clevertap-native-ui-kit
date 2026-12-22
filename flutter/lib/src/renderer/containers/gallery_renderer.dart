@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart' hide Orientation;
 import '../../evaluator/variable_evaluator.dart';
 import '../../handler/action_attribution_extras.dart';
 import '../../internal/viewed_slides_tracker.dart';
-import '../../models/action.dart';
 import '../../models/enums.dart';
 import '../../models/gallery_config.dart';
 import '../../models/layout.dart';
@@ -215,12 +214,13 @@ mixin _SlideImpressions<T extends StatefulWidget> on State<T> {
     if (index < 0 || index >= children.length) return;
     if (!ViewedSlidesTracker.markViewedIfNew(unitId, index)) return;
     final node = children[index];
-    // Build attribution the SAME way element clicks do — spread the settled slide
-    // action's BE `wzrk_*` metadata (or fall back to id + index), then stamp the
-    // ND SDK version via sanitize. NO action_* click mechanics (see slideViewedExtras).
-    final action = node.actions?[ActionTriggers.onClick];
+    // A per-slide VIEW carries only the slide identity (wzrk_element_id + int
+    // wzrk_index), stamped with the ND SDK version by sanitize. It must NOT carry
+    // the slide's onClick action metadata — an action (e.g. open_url on a button
+    // in the slide) rides the element-level Notification Clicked event, not a
+    // view (FL-2). See slideViewedExtras.
     final extras = ActionAttributionExtras.sanitize(
-      ActionAttributionExtras.slideViewedExtras(action, node.id, index),
+      ActionAttributionExtras.slideViewedExtras(node.id, index),
     );
     cb(unitId, node.id, index, extras);
   }

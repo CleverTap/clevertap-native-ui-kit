@@ -198,8 +198,9 @@ void main() {
       expect(impressions.map((e) => e.$3).toList(), [0, 0]);
     });
 
-    testWidgets('spreads the settled slide action BE metadata onto the impression',
-        (tester) async {
+    testWidgets(
+        'a slide whose button has an onClick action still fires an identity-only '
+        'view — no click metadata on a Notification Viewed (FL-2)', (tester) async {
       final node = gallery(
         children: [
           slide('a', widthPct: 40, onClick: const {
@@ -220,13 +221,15 @@ void main() {
       await tester.pump();
 
       final extras = impressions.single.$4;
-      expect(extras['wzrk_c2a'], 'Shop');
-      expect(extras['wzrk_act'], 'open');
-      // Gap-filled basics.
+      // The action's metadata (open_url + wzrk_act/wzrk_c2a) belongs on the
+      // Notification Clicked event when the button is tapped — NEVER on a view.
+      expect(extras.containsKey('wzrk_act'), isFalse);
+      expect(extras.containsKey('wzrk_c2a'), isFalse);
+      expect(extras.keys.any((k) => k.startsWith('action_')), isFalse);
+      // View carries only the slide identity (+ version stamp added by sanitize).
       expect(extras['wzrk_element_id'], 'a');
       expect(extras['wzrk_index'], 0);
-      // Click mechanics never leak onto a view.
-      expect(extras.keys.any((k) => k.startsWith('action_')), isFalse);
+      expect(extras['wzrk_index'], isA<int>());
     });
 
     testWidgets('no unitId → no per-slide impression fires', (tester) async {
