@@ -5,8 +5,9 @@
 /// `BuildConfig.ND_LIB_VERSION_NAME` / `ND_LIB_VERSION_CODE` and iOS's
 /// `NativeDisplaySDKVersion`.
 abstract final class NDSdkVersion {
-  static const String name = '1.0.0';
+  static const String name = '1.1.0';
 
   // Integer code derived from [name] (major*10000 + minor*100 + patch).
-  static const int code = 10000;
+  // For `1.0.0` this is `10000`; `1.1.0` -> `10100`. Bump whenever [name] changes.
+  static const int code = 10100;
 }

@@ -138,6 +138,41 @@ void main() {
       expect(impressions.map((e) => e.$3).toList(), [0, 1, 2]);
     });
 
+    testWidgets(
+        'settling at the physical end impresses the whole tail group '
+        '(2nd-last slide not skipped)', (tester) async {
+      // 5 slides × 40%×300 = 120px each, spacing 0 → content 600, viewport 300,
+      // maxScrollExtent 300. Slides 3 (start 360) and 4 (start 480) can never
+      // reach the viewport start, so leading-edge detection alone would credit
+      // only the last slide at the end and skip slide 3 — the reported FR8 gap.
+      final node = gallery(
+        children: fiveSlides(),
+        config: const {'mode': 'free_flow', 'spacing': 0},
+      );
+      await tester.pumpWidget(host(GalleryRenderer(
+        node: node,
+        style: Style.empty,
+        evaluator: evaluator,
+      )));
+      await tester.pump();
+      expect(impressions.map((e) => e.$3).toList(), [0]);
+
+      final pos = tester.state<ScrollableState>(find.byType(Scrollable)).position;
+
+      // Settle on the last slide that can still lead (slide 2 @ offset 240).
+      unawaited(pos.animateTo(240,
+          duration: const Duration(milliseconds: 50), curve: Curves.linear));
+      await tester.pumpAndSettle();
+      expect(impressions.map((e) => e.$3).toList(), [0, 2]);
+
+      // Autoscroll's next step clamps to the physical end — slide 3 AND slide 4
+      // are both on screen and must both fire (slide 2 is deduped).
+      unawaited(pos.animateTo(pos.maxScrollExtent,
+          duration: const Duration(milliseconds: 50), curve: Curves.linear));
+      await tester.pumpAndSettle();
+      expect(impressions.map((e) => e.$3).toList(), [0, 2, 3, 4]);
+    });
+
     testWidgets('re-entry (unmount then remount) re-fires a fresh impression',
         (tester) async {
       Widget view() => host(GalleryRenderer(

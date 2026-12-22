@@ -930,6 +930,41 @@ class _FlowGalleryState extends State<_FlowGallery>
     return best;
   }
 
+  /// Per-slide impression target(s) on settle. In a peek carousel the final
+  /// viewport shows a *tail group* of slides whose leading edge can never reach
+  /// the viewport start (not enough content follows them), so leading-edge settle
+  /// detection alone never credits them — e.g. autoscroll stepping from the
+  /// 2nd-last slide clamps its offset to the end and reports the last slide,
+  /// silently skipping the one in between (the reported FR8 gap). At the physical
+  /// end we therefore impress every slide from the last one that CAN lead through
+  /// the last index: all of them are on screen and none will ever settle alone.
+  /// Deduped by [ViewedSlidesTracker]. Off the end we impress the single settled
+  /// leading slide (mid-scroll passed-through slides are not impressed — parity
+  /// with native).
+  void _impressSettled() {
+    if (_slideStarts.isEmpty) return;
+    if (_atEnd()) {
+      for (var i = _lastLeadingIndexAtEnd(); i < _count; i++) {
+        impressSlide(i);
+      }
+    } else {
+      impressSlide(_nearestIndex());
+    }
+  }
+
+  /// Largest slide index whose leading edge is still reachable at the viewport
+  /// start (`start <= maxScrollExtent`). Slides after it form the tail group that
+  /// can only ever be seen together at the physical end.
+  int _lastLeadingIndexAtEnd() {
+    if (!_controller.hasClients || _slideStarts.isEmpty) return 0;
+    final max = _controller.position.maxScrollExtent;
+    var last = 0;
+    for (var i = 0; i < _slideStarts.length; i++) {
+      if (_slideStarts[i] <= max + 1.0) last = i;
+    }
+    return last;
+  }
+
   double _clampTarget(double target) {
     if (!_controller.hasClients) return math.max(0.0, target);
     final max = _controller.position.maxScrollExtent;
@@ -964,8 +999,9 @@ class _FlowGalleryState extends State<_FlowGallery>
     // settled slide. Fires on EVERY settle regardless of snap (continuous
     // free_flow carousels still report slide impressions); deduped per slide.
     // When snap is enabled, the snap animateTo below produces a second settle at
-    // the snapped offset — same nearest index, so no double count.
-    if (_slideStarts.isNotEmpty) impressSlide(_currentIndex());
+    // the snapped offset — same nearest index, so no double count. At the physical
+    // end this also credits the whole tail group (see [_impressSettled]).
+    _impressSettled();
 
     if (!_snapEnabled || _count <= 1 || _isSettling) return false;
     _isSettling = true;
@@ -1098,7 +1134,7 @@ class _FlowGalleryState extends State<_FlowGallery>
           _impressedInitial = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
-            impressSlide(_currentIndex());
+            _impressSettled();
           });
         }
 
