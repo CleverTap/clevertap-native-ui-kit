@@ -30,6 +30,8 @@ extension CleverTapNativeDisplayBinding on NativeDisplaySlotManager {
   /// 2. pulls already-cached units → [processDisplayUnits]
   /// 3. wires [onSlotSync] out → `CleverTapPlugin.recordEvent`
   /// 4. installs the global attribution sink → `pushDisplayUnit*Event`
+  ///    (unit viewed / clicked / element-clicked, and per-slide element-viewed
+  ///    for gallery carousels)
   ///
   /// Idempotent-safe to call once at startup. Pass [plugin] only to inject a
   /// specific [CleverTapPlugin] instance (defaults to the singleton).
@@ -75,6 +77,17 @@ extension CleverTapNativeDisplayBinding on NativeDisplaySlotManager {
       } else {
         CleverTapPlugin.pushDisplayUnitClickedEvent(unitId);
       }
+    };
+    // Per-slide impression (FR8, gallery carousels): forward to the Core
+    // element-viewed path. `extras` already carry wzrk_element_id + wzrk_index.
+    // Requires CleverTap Core SDK Android 9.0.0+ / iOS 7.9.0+; on older Core the
+    // plugin method is a no-op and only the unit-level Viewed fires.
+    NativeDisplayAttribution.instance.onSlideViewed =
+        (unitId, elementId, index, extras) {
+      CleverTapPlugin.pushDisplayUnitElementViewedEvent(
+        unitId,
+        Map<String, dynamic>.from(extras),
+      );
     };
 
     // 4. Pull: deliver units already cached before bind (e.g. from a prior
