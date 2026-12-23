@@ -10,6 +10,7 @@ import { resolveArrangement } from '../arrangement';
 import { resolveLayoutStyle, resolveNodeStyle } from '../layoutModifier';
 import { parseColor } from '../../utils/color';
 import { useRootSize } from '../../context/RootSizeContext';
+import { ParentSizeProvider, useParentSize } from '../../context/ParentSizeContext';
 import { BackgroundRenderer } from '../BackgroundRenderer';
 import { TappableContainer } from '../TappableContainer';
 
@@ -29,6 +30,10 @@ export const HorizontalContainer = React.memo(function HorizontalContainer({
   RenderNode,
 }: HorizontalContainerProps): React.ReactElement {
   const { width: rootWidth, height: rootHeight } = useRootSize();
+  // A gallery slide gets the carousel content size via ParentSizeContext; the
+  // top-level path has no provider (parent == null) and is unchanged.
+  const parent = useParentSize();
+  const refWidth = parent?.width ?? rootWidth;
   // Goes with the width pin below. On iOS, `height: '100%'` on an absolute
   // child measures against the parent's content height, not its rendered
   // height, so the background comes up short. We measure after layout and pass
@@ -86,15 +91,28 @@ export const HorizontalContainer = React.memo(function HorizontalContainer({
   // so a flex-start parent doesn't collapse them.
   const { width: _w, flexShrink: _fs, ...layoutWithoutWidth } = layoutStyle;
   const isFullWidth = layoutStyle.width === '100%';
+  // Inside a flow carousel the real parent is a wrap-content FlatList cell, so
+  // '100%' / percent widths have no definite parent. Pin them to pixels against
+  // the carousel content width from ParentSizeContext (guide §6).
+  const fullWidthPx = parent != null ? refWidth : rootWidth;
+  const pinnedWidthPx =
+    parent != null &&
+    !isFullWidth &&
+    typeof layoutStyle.width === 'string' &&
+    layoutStyle.width.endsWith('%')
+      ? (refWidth * parseFloat(layoutStyle.width)) / 100
+      : undefined;
   const finalLayoutStyle: ViewStyle = isFullWidth
-    ? { ...layoutWithoutWidth, width: rootWidth }
-    : layoutStyle;
+    ? { ...layoutWithoutWidth, width: fullWidthPx }
+    : pinnedWidthPx != null
+      ? { ...layoutStyle, width: pinnedWidthPx, flexShrink: 0 }
+      : layoutStyle;
   const widthStyle =
     !isFullWidth && !layoutStyle.width && layoutStyle.flex == null
       ? { alignSelf: 'stretch' as const }
       : undefined;
 
-  return (
+  const tree = (
     <TappableContainer
       node={node}
       actionHandler={actionHandler}
@@ -122,7 +140,7 @@ export const HorizontalContainer = React.memo(function HorizontalContainer({
             position: 'absolute',
             top: 0,
             left: 0,
-            width: isFullWidth ? rootWidth : '100%',
+            width: isFullWidth ? fullWidthPx : (pinnedWidthPx ?? '100%'),
             height: measuredHeight ?? '100%',
           }}
         >
@@ -132,4 +150,22 @@ export const HorizontalContainer = React.memo(function HorizontalContainer({
       {childElements}
     </TappableContainer>
   );
+
+  // Re-provide this container's resolved size so nested children resolve their
+  // own percent dimensions against it, not the carousel. Only inside a flow
+  // carousel (parent != null); the top-level path is unchanged.
+  if (parent != null) {
+    return (
+      <ParentSizeProvider
+        value={{
+          width: isFullWidth ? fullWidthPx : (pinnedWidthPx ?? refWidth),
+          height: measuredHeight ?? parent.height,
+          heightBounded: parent.heightBounded,
+        }}
+      >
+        {tree}
+      </ParentSizeProvider>
+    );
+  }
+  return tree;
 });

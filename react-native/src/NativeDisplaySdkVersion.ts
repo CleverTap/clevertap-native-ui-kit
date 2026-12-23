@@ -15,14 +15,14 @@
  * Sent as the `nd_lib_v_name` stamp on events; matches iOS/Android so the
  * dashboard reads the same value everywhere.
  */
-export const NAME: string = '1.0.0';
+export const NAME: string = '1.1.0';
 
 /**
  * Integer version: `major * 10000 + minor * 100 + patch` (1.0.0 -> 10000).
  * Matches iOS/Android. Bump when `NAME` changes. Sent as the `nd_lib_v_code`
  * stamp on events.
  */
-export const CODE: number = 10000;
+export const CODE: number = 10100;
 
 /**
  * Name passed to the Core SDK's `setCustomSdkVersion(name, code)` so events are

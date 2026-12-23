@@ -234,7 +234,7 @@ Containers hold children. There are four:
 | `VerticalContainer` | Lays children out top-to-bottom (column flex). | `<View>` with `flexDirection: 'column'` |
 | `HorizontalContainer` | Left-to-right (row flex). | `<View>` with `flexDirection: 'row'` |
 | `BoxContainer` | Absolute positioning - children placed via `offset`. Children's percent dimensions resolve against the box's own pixel size, computed synchronously. | `<View>` with `position: 'relative'`, each child wrapped in `position: 'absolute'` |
-| `GalleryContainer` | Horizontal or vertical scrolling list with snapping, peek, indicators, arrows. | `<FlatList>` |
+| `GalleryContainer` | Horizontal or vertical scrolling carousel with snapping, peek, indicators, arrows. Also fires **per-slide impressions** - as each slide settles into view it calls `ActionHandler.fireSlideViewed()` (deduped per `(unitId, slideIndex)` per impression). | `<FlatList>` |
 
 Each container reads its **own resolved width and height** from a hierarchy
 of contexts:
@@ -321,8 +321,11 @@ imports here.
   from `{android: "...", ios: "..."}` shapes.
 - **`Background.ts`** - background variants (solid, gradient, image, etc).
 - **`Animation.ts`** - entrance animation config.
-- **`GalleryConfig.ts`** - the gallery container's behavior config (mode,
-  spacing, peek, columns, indicators).
+- **`GalleryConfig.ts`** - the gallery (carousel) container's behavior config:
+  `mode` (`snapping` / `free_flow` / `free_flow_grid`), `orientation`,
+  `snapBehavior`, `peek` (`{before, after}`), `itemsPerView` / `columns`,
+  `spacing`, `showIndicators` + `indicatorStyle`, `showArrows` + `arrowStyle`,
+  `autoScrollInterval`, `infiniteScroll`, and `initialPage`.
 - **`enums.ts`** - shared enums (`DimensionUnit`, `SpecialDimension`, etc).
 
 ---
@@ -379,6 +382,7 @@ The router for "something happened, do something." Created fresh inside
 | Method | When called |
 |---|---|
 | `fireClickedEvent(nodeId)` | Every button press, regardless of whether it has an action. Records the "Notification Clicked" event. |
+| `fireSlideViewed(elementId, index)` | Fired by `GalleryContainer` as each carousel slide settles into view. Reports a per-slide "Notification Viewed" (via `bridge.pushElementViewedEvent`, identity-only extras `wzrk_element_id` + numeric `wzrk_index`) and notifies `actionListener.onNotificationSlideViewed`. Additive to the unit-level viewed event; deduped per `(unitId, index)` per impression. |
 | `handle(action, nodeId, interactionType)` | After fireClickedEvent. Either lets a `componentListener` consume the interaction, or dispatches the configured action (open URL, fire custom callback, etc). |
 | `handleLifecycle(action, nodeId, trigger)` | For `onAppear` / `onDisappear` actions. |
 
@@ -391,7 +395,9 @@ it handled it.
 Two interfaces that the host app implements to receive callbacks:
 
 - **`NativeDisplayActionListener`** - high-level events: viewed, clicked,
-  open URL, custom action, navigate, track event.
+  per-slide viewed (`onNotificationSlideViewed(unitId, elementId, index,
+  extras)`, fired for each carousel slide as it settles), open URL, custom
+  action, navigate, track event.
 - **`NativeDisplayComponentListener`** - lower-level: intercept individual
   component interactions before they reach the action handler. Useful for
   filtering or augmenting.

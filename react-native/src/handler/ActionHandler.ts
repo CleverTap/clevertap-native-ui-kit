@@ -8,7 +8,7 @@ function isValidUrlScheme(url: string): boolean {
   return /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url.trim());
 }
 import { resolveOpenUrl } from '../models/Action';
-import { attributionExtrasFor } from './ActionAttributionExtras';
+import { attributionExtrasFor, sanitizeExtras, slideViewedExtras } from './ActionAttributionExtras';
 import { NDLogger } from '../internal/NDLogger';
 import type { NativeDisplayActionListener } from '../listener/NativeDisplayActionListener';
 import type { NativeDisplayComponentListener, InteractionType } from '../listener/NativeDisplayComponentListener';
@@ -19,6 +19,8 @@ export class ActionHandler {
     private readonly componentListener: NativeDisplayComponentListener | null,
     private readonly bridge: {
       pushClickedEvent(unitId: string, extras?: Record<string, unknown>): void;
+      pushElementViewedEvent?(unitId: string, elementId: string, index: number): boolean;
+      resetSlideViewed?(unitId: string): void;
     } | null,
     private readonly unitId: string,
   ) {}
@@ -42,6 +44,31 @@ export class ActionHandler {
     this.bridge?.pushClickedEvent(this.unitId, extras);
     this.actionListener?.onDisplayUnitClicked?.(this.unitId);
     this.actionListener?.onTrackEvent('Notification Clicked', extras);
+  }
+
+  /**
+   * Record a per-slide "Notification Viewed" (gallery slide impression, FR8).
+   *
+   * Called by the gallery each time a slide settles into view. The bridge
+   * dedups by (unitId, index), so repeat / mid-scroll fires are harmless. The
+   * host callback + analytics heads-up fire only when the bridge actually
+   * recorded a new impression, so the host sees each slide at most once.
+   */
+  fireSlideViewedEvent(elementId: string, index: number): void {
+    const fired = this.bridge?.pushElementViewedEvent?.(this.unitId, elementId, index) ?? false;
+    if (!fired) return;
+    NDLogger.d('ActionHandler', `Slide viewed fired for elementId=${elementId} index=${index}`);
+    const extras = sanitizeExtras(slideViewedExtras(elementId, index));
+    this.actionListener?.onNotificationSlideViewed?.(this.unitId, elementId, index, extras);
+  }
+
+  /**
+   * Forget the per-slide impressions recorded for this unit so the gallery
+   * re-impresses its slides from scratch. Called when the gallery node identity
+   * changes (parity SDK-6497) or on unmount.
+   */
+  resetSlideImpressions(): void {
+    this.bridge?.resetSlideViewed?.(this.unitId);
   }
 
   /**

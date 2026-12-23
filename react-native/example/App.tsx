@@ -10,8 +10,9 @@ import { TestConfigBrowserScreen } from './screens/TestConfigBrowserScreen';
 import { SlotDemoScreen } from './screens/SlotDemoScreen';
 import { BannerShowcaseScreen } from './screens/BannerShowcaseScreen';
 import { FontDemoScreen } from './screens/FontDemoScreen';
+import { FreeFlowCarouselParityScreen } from './screens/FreeFlowCarouselParityScreen';
 
-type Screen = 'ct' | 'bridge' | 'browser' | 'slots' | 'banners' | 'font';
+type Screen = 'ct' | 'bridge' | 'browser' | 'slots' | 'banners' | 'font' | 'parity';
 
 // Mirrors Android `NavigationBarItem`: emoji icon stacked above text label,
 // with the active tab tinted in the primary accent color. Order is kept aligned
@@ -24,6 +25,7 @@ const TABS: ReadonlyArray<{ key: Screen; icon: string; label: string }> = [
   { key: 'bridge',  icon: '🔗', label: 'Bridge'  },
   { key: 'banners', icon: '🖼️', label: 'Banners' },
   { key: 'font',    icon: '🔤', label: 'Fonts'   },
+  { key: 'parity',  icon: '🎠', label: 'Carousel' },
 ];
 
 export default function App(): React.ReactElement {
@@ -107,6 +109,7 @@ export default function App(): React.ReactElement {
         {screen === 'slots'   && <SlotDemoScreen />}
         {screen === 'banners' && <BannerShowcaseScreen />}
         {screen === 'font'    && <FontDemoScreen />}
+        {screen === 'parity'  && <FreeFlowCarouselParityScreen />}
       </View>
       {/* Bottom navigation bar - mirrors Android NavigationBar in MainActivity.kt */}
       <View style={styles.tabs}>
