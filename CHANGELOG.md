@@ -11,7 +11,7 @@ name the platform. Git tags follow the per-platform convention: iOS and Android
 use a bare semver tag (e.g. `1.0.0`); React Native and Flutter use a prefixed tag
 (e.g. `react-native-v1.0.0`).
 
-## [Flutter 1.1.0] - 2026-12-22
+## [Flutter 1.1.0] - 2026-12-23
 
 **Official support for Native Display carousels on Flutter.** Dashboard-authored
 carousels now render as fully native Flutter widgets — no WebViews — at parity with the

@@ -775,7 +775,15 @@ class _SnappingGalleryState extends State<_SnappingGallery>
               prevEnabled: config.infiniteScroll || page > 0,
               nextEnabled: config.infiniteScroll || page < count - 1,
               // `page` is the RAW pager page (unbounded in infinite mode).
-              onPrev: () => _animateToPage(math.max(0, page - 1)),
+              // Infinite + on the first slide: wrap to the last (parity with
+              // Android); otherwise step back. Only wraps at page 0, so it never
+              // reintroduces the R1 backward-jump (which was a modulo on a large
+              // raw page).
+              onPrev: () => _animateToPage(
+                config.infiniteScroll && page == 0
+                    ? count - 1
+                    : math.max(0, page - 1),
+              ),
               onNext: () => _animateToPage(
                 // Infinite: keep advancing the raw page. A `min(count-1, page+1)`
                 // cap would jump BACKWARD once the raw page passed count-1.
