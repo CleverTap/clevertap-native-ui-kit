@@ -150,6 +150,46 @@ class ActionHandler {
         }
     }
 
+    /// Fire a per-slide gallery impression (FR8) — an extra, slide-level
+    /// `Notification Viewed` that carries the slide's attribution
+    /// (`wzrk_element_id` + `wzrk_index`). This is additive: the unit-level
+    /// `Notification Viewed` still fires once via `fireSystemEvent`.
+    ///
+    /// Deduped per `(unitId, index)` per unit impression via `ViewedSlidesTracker`,
+    /// so a slide becoming the settled current slide multiple times (e.g. swiping
+    /// back to it) fires only once; `clearViewedSlides()` on gallery teardown lets
+    /// a re-entry re-fire. No-op when there is no `unitId` (standalone render).
+    ///
+    /// Attribution for the per-slide view is built the SAME way element clicks are:
+    /// the settled slide's `onClick` action is spread so its BE-injected `wzrk_*`
+    /// metadata rides the event, falling back to `wzrk_element_id` (slide id) +
+    /// `wzrk_index` when the slide carried no action (see
+    /// `ActionAttributionExtras.slideViewed`).
+    ///
+    /// - Parameters:
+    ///   - action: The settled slide's `onClick` action (carries BE-injected
+    ///     attribution), or `nil` for a plain slide.
+    ///   - elementId: The gallery child (slide) id.
+    ///   - index: The 0-based slide index.
+    func fireSlideViewed(action: Action?, elementId: String, index: Int) {
+        guard let unitId = unitId else { return }
+        guard ViewedSlidesTracker.markViewedIfNew(unitId: unitId, index: index) else { return }
+        Task { @MainActor in
+            NDLogger.d(Self.self, "Firing per-slide impression: unit=\(unitId) index=\(index) element=\(elementId)")
+            componentListener?.onDisplaySlideViewed?(unitId: unitId, index: index, elementId: elementId)
+            let extras = ActionAttributionExtras.slideViewed(action: action, elementId: elementId, index: index)
+            NativeDisplayBridge.shared.pushSlideViewedEvent(unitId: unitId, extras: extras)
+        }
+    }
+
+    /// Clear this unit's per-slide impression dedupe state (its gallery left the
+    /// hierarchy) so a subsequent re-entry re-fires every slide impression.
+    /// No-op when there is no `unitId`.
+    func clearViewedSlides() {
+        guard let unitId = unitId else { return }
+        ViewedSlidesTracker.remove(unitId: unitId)
+    }
+
     /// Handle interaction for components without server actions.
     /// - Parameters:
     ///   - nodeId: The ID of the component

@@ -35,6 +35,19 @@ private let viewedWithExtrasSelector: Selector = NSSelectorFromString(
     "recordDisplayUnitViewedEventForID:additionalProperties:"
 )
 
+/// New element-aware VIEW attribution selector — the view counterpart of the
+/// element-clicked selector (Core SDK iOS v7.9.0+).
+/// Signature: `-recordDisplayUnitElementViewedEventForID:additionalProperties:`.
+///
+/// Used for FR8 per-slide gallery impressions: it raises `Notification Viewed`
+/// for a single child element (carousel slide) of a Native Display unit, carrying
+/// the slide attribution in `additionalProperties`. This is the dedicated
+/// element-level view API — distinct from the unit-level
+/// `recordDisplayUnitViewedEventForID:additionalProperties:` above.
+private let elementViewedSelector: Selector = NSSelectorFromString(
+    "recordDisplayUnitElementViewedEventForID:additionalProperties:"
+)
+
 /// Legacy unit-level viewed attribution selector (all Core SDK versions).
 /// Signature: `-recordDisplayUnitViewedEventForID:`.
 private let legacyViewedSelector: Selector = NSSelectorFromString(
@@ -162,6 +175,7 @@ public typealias CTNDLogLevel = NDLogLevel
             // main-thread only; bind/unbind paths and tests assign on main.
             elementClickedResponds = nil
             viewedWithExtrasResponds = nil
+            elementViewedResponds = nil
         }
     }
 
@@ -179,6 +193,13 @@ public typealias CTNDLogLevel = NDLogLevel
     /// Cached result of `cleverTapInstance.responds(to: viewedWithExtrasSelector)`.
     /// Same three-state contract and threading model as `elementClickedResponds`.
     private var viewedWithExtrasResponds: Bool?
+
+    /// Cached result of `cleverTapInstance.responds(to: elementViewedSelector)`.
+    /// Same three-state contract and threading model as `elementClickedResponds`.
+    /// Gates FR8 per-slide impressions — when `false` (Core SDK < 7.9.0) the
+    /// per-slide view is skipped entirely (no legacy fallback, see
+    /// `invokeSlideViewedEvent`).
+    private var elementViewedResponds: Bool?
 
     /// Event name for server fetch requests.
     static let wzrkFetch = "wzrk_fetch"
@@ -521,9 +542,78 @@ public typealias CTNDLogLevel = NDLogLevel
         return true
     }
 
+    /// Push a per-slide gallery impression to the CleverTap Core SDK (FR8).
+    ///
+    /// Invokes the dedicated element-level VIEW selector
+    /// `-recordDisplayUnitElementViewedEventForID:additionalProperties:` — the view
+    /// counterpart of the element-clicked selector, added in iOS Core SDK v7.9.0.
+    /// The caller-built `extras` carry the slide attribution the same way clicks do
+    /// (the settled slide's BE-injected `wzrk_*` action metadata, else a
+    /// `wzrk_element_id` / `wzrk_index` fallback); `sanitize(_:)` layers the ND SDK
+    /// version stamp on top here, and Core SDK enriches the rest of the `wzrk_*`
+    /// namespace from its cached unit JSON. This is additive — the unit-level
+    /// `Notification Viewed` still fires once via `pushViewedEvent`.
+    ///
+    /// No-op (returns `false`) when no CleverTap instance is attached, or when the
+    /// attached Core SDK is too old to expose the element-viewed selector
+    /// (< 7.9.0): without it the slide attribution cannot be delivered, and we do
+    /// NOT fall back to the unit-level viewed selector (that would double-count the
+    /// unit impression and carry no slide attribution), so the per-slide event is
+    /// simply dropped on legacy Core SDK.
+    ///
+    /// - Parameters:
+    ///   - unitId: The `wzrk_id` of the display unit whose slide was viewed.
+    ///   - extras: Per-slide attribution built by `ActionAttributionExtras.slideViewed`.
+    /// - Returns: `true` if the event was sent, `false` otherwise.
+    @discardableResult @objc
+    public func pushSlideViewedEvent(unitId: String, extras: [String: Any]? = nil) -> Bool {
+        guard let ct = cleverTapInstance else {
+            NDLogger.d(Self.self, "pushSlideViewedEvent: no CleverTap instance attached, skipping (unitId: \(unitId))")
+            return false
+        }
+        seedIfNeeded(unitId: unitId, instance: ct)
+        return invokeSlideViewedEvent(on: ct, unitId: unitId, extras: extras)
+    }
+
+    /// Invoke the element-viewed selector with the slide attribution dict.
+    /// No-op when the selector is unavailable (Core SDK < 7.9.0) — see
+    /// `pushSlideViewedEvent` for why we do not fall back to the unit-level selector.
+    /// Mirrors `invokeClickedEvent` (sanitize → resolve IMP → call).
+    private func invokeSlideViewedEvent(
+        on ct: NSObject,
+        unitId: String,
+        extras: [String: Any]?
+    ) -> Bool {
+        guard isElementViewedAvailable(on: ct) else {
+            NDLogger.d(Self.self, "pushSlideViewedEvent: element-viewed selector unavailable (Core SDK < 7.9.0); skipping per-slide impression (unitId: \(unitId))")
+            return false
+        }
+        // Sanitize to Core-SDK-friendly scalars and stamp the ND version — the same
+        // final step the clicked-event path applies before handing off extras.
+        let sanitized = ActionAttributionExtras.sanitize(extras)
+        // perform(_:with:with:) misinterprets the return register for void ObjC
+        // methods — resolve the IMP directly and call with the correct signature.
+        typealias ElementViewedIMP = @convention(c) (AnyObject, Selector, NSString, NSDictionary) -> Void
+        guard let imp = class_getMethodImplementation(type(of: ct), elementViewedSelector) else { return false }
+        let fn = unsafeBitCast(imp, to: ElementViewedIMP.self)
+        fn(ct, elementViewedSelector, unitId as NSString, sanitized as NSDictionary)
+        return true
+    }
+
     /// Lazily resolve and cache whether the attached Core SDK responds to the
-    /// viewed-with-extras selector. Same threading and invalidation contract as
+    /// element-viewed selector. Same threading and invalidation contract as
     /// `isElementClickedAvailable`.
+    private func isElementViewedAvailable(on ct: NSObject) -> Bool {
+        if let cached = elementViewedResponds { return cached }
+        let responds = ct.responds(to: elementViewedSelector)
+        elementViewedResponds = responds
+        return responds
+    }
+
+    /// Lazily resolve and cache whether the attached Core SDK responds to the
+    /// unit-level viewed-with-extras selector. Same threading and invalidation
+    /// contract as `isElementClickedAvailable`. Used by the unit-level
+    /// `invokeViewedEvent` path (not the per-slide FR8 path).
     private func isViewedWithExtrasAvailable(on ct: NSObject) -> Bool {
         if let cached = viewedWithExtrasResponds { return cached }
         let responds = ct.responds(to: viewedWithExtrasSelector)

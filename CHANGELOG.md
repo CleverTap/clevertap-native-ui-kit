@@ -41,6 +41,33 @@ Android and iOS SDKs.
   versions per-slide reporting is skipped (no crash) while the carousel-level
   `Notification Viewed` continues to fire.
 
+## [iOS & Android 1.1.0] - 2026-12-21
+
+**Official support for Native Display carousels.** Dashboard-authored carousels now
+render as fully native UI on Android and iOS — no WebViews — with per-slide layouts,
+chrome, and attribution handled by the SDK.
+
+### Added
+
+- **Carousel (gallery) rendering.** Build horizontal or vertical carousels from a
+  single JSON config. In free-flow mode each slide keeps its own `width` — a
+  `percent` width resolves against the carousel content width — so slides of
+  different widths sit side by side with neighbours peeking, and a full-width
+  (`100%`) slide fills the carousel edge to edge. Supports page indicators
+  (`showIndicators`), optional snap-to-slide (`snapBehavior`: `none` / `start` /
+  `center` / `end`), navigation arrows, auto-scroll, and looping. The carousel
+  settles cleanly at the end so the last slide and its indicator dot are always
+  reachable, keeps its position across recomposition and rotation, and renders
+  the full range of slide text styling (including bold, italic, and bold-italic).
+- **Per-slide impression analytics.** Alongside the carousel-level
+  `Notification Viewed`, the SDK reports a `Notification Viewed` for each slide as
+  it settles into view — attributed with `wzrk_element_id` (slide id) and
+  `wzrk_index` (0-based slide index) — so reporting can measure which slides were
+  actually seen. De-duplicated per slide per impression; re-counts when the unit
+  leaves and re-enters the screen. Requires CleverTap Core SDK **Android 9.0.0+**
+  / **iOS 7.9.0+**; on older Core versions per-slide reporting is skipped (no
+  crash) while the carousel-level `Notification Viewed` continues to fire.
+
 ## [iOS 1.0.1] - 2026-11-23
 
 ### Changed
@@ -138,6 +165,7 @@ Initial release.
   custom / standalone rendering where you feed JSON yourself.
 
 [React Native 1.1.0]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/react-native-v1.1.0
+[iOS & Android 1.1.0]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/1.1.0
 [iOS 1.0.1]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/1.0.1
 [React Native 1.0.0]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/react-native-v1.0.0
 [iOS & Android 1.0.0]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/1.0.0

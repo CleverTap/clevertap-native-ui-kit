@@ -169,7 +169,7 @@ Centers a single child (or multiple overlapping children).
 
 ### 4. GALLERY
 
-Scrollable collection with multiple modes.
+Scrollable collection (carousel) with multiple layout modes.
 
 ```json
 {
@@ -177,20 +177,49 @@ Scrollable collection with multiple modes.
   "id": "myGallery",
   "containerType": "gallery",
   "galleryConfig": {
-    "mode": "snapping",
+    "mode": "free_flow",
     "orientation": "horizontal",
     "snapBehavior": "center",
-    "peek": 20,
+    "spacing": 8,
+    "showIndicators": true,
+    "peek": { "before": 16, "after": 16 },
     "itemsPerView": 1.2
   },
   "children": [ /* gallery items */ ]
 }
 ```
 
-**Gallery Modes**:
-- `"snapping"` - Pager with snapping
-- `"free_flow"` - Natural scrolling
-- `"free_flow_grid"` - Fixed items per view
+**Gallery Modes** — the mode decides where each slide's width comes from:
+
+| `mode` | Slide width | Use |
+|--------|-------------|-----|
+| `"snapping"` | Forced to full page width (`viewport − peek`); the child's own `width` is ignored. One slide per snap. | Full-bleed hero pager |
+| `"free_flow"` | **The slide's own `width`.** A `percent` width resolves against the carousel content width, so a `40%` slide lets its neighbours peek. | **Dashboard carousel** — per-slide widths |
+| `"free_flow_grid"` | `(carouselWidth − totalSpacing) / itemsPerView`; every slide is forced equal. | Uniform tiles / posters |
+
+**`galleryConfig` fields**:
+
+| Field | Default | Notes |
+|-------|---------|-------|
+| `mode` | `snapping` | Layout engine (table above) |
+| `orientation` | `horizontal` | `horizontal` / `vertical` |
+| `snapBehavior` | `center` | Snap alignment: `none` / `start` / `center` / `end` |
+| `peek` | `{before:0, after:0}` | `snapping` neighbour reveal (object, not a bare number) |
+| `spacing` | `0` | Gap between slides |
+| `itemsPerView` | `1` | `free_flow_grid` items visible (`2.5` = 2 + half peek) |
+| `columns` | — | Integer override of `itemsPerView` |
+| `showIndicators` | `false` | Page dots |
+| `indicatorStyle` | — | Dot styling + `position` |
+
+> **`free_flow` notes:** a slide at `100%` width renders edge-to-edge (no residual
+> gap). The carousel holds at the physical end of the list, so the last slide stays
+> fully visible and its indicator dot is reachable. Scroll position survives
+> recomposition / rotation.
+
+> **Per-slide impressions:** gallery units fire a `Notification Viewed` per slide as
+> it settles into view (carrying `wzrk_element_id` + `wzrk_index`), in addition to
+> the carousel-level impression. See the
+> [Core SDK Integration guide](./CORE_SDK_INTEGRATION.md) for version requirements.
 
 ---
 
