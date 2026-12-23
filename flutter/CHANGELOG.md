@@ -13,7 +13,7 @@ render as fully native Flutter widgets, at parity with the Android and iOS SDKs.
   (`none` / `start` / `center` / `end`), navigation arrows, auto-scroll, and looping.
   The carousel settles cleanly at the end so the last slide and its indicator dot stay
   reachable, and resets to its initial slide when the config changes.
-- **Per-slide impression analytics (FR8).** Alongside the carousel-level
+- **Per-slide impression analytics.** Alongside the carousel-level
   `Notification Viewed`, a `Notification Viewed` fires for each slide as it settles —
   surfaced via the new `onNotificationSlideViewed(unitId, elementId, index, extras)`
   callback (and the global `NativeDisplayAttribution.onSlideViewed` sink). Forward it

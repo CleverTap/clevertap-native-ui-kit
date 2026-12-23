@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-- `bindCleverTap()` now also auto-wires **per-slide impressions (FR8)** for gallery
+- `bindCleverTap()` now also auto-wires **per-slide impressions** for gallery
   carousels: the global `NativeDisplayAttribution.onSlideViewed` sink forwards to
   `CleverTapPlugin.pushDisplayUnitElementViewedEvent(unitId, extras)` (with
   `wzrk_element_id` + `wzrk_index`), so slide-level `Notification Viewed` fires with no
