@@ -1,6 +1,6 @@
 # FR8 — Per-slide impressions (gallery/carousel)
 
-**Status:** in progress (Android + iOS first; Flutter/RN parity later)
+**Status:** Android + iOS shipped (native 1.1.0); React Native 1.1.0 adds parity (this change — RN was the last platform). Flutter parity in flight (PR #98, not yet merged).
 **Origin:** QA sheet SDK-6495, QA-47 — "Notification Viewed is per unit ({wzrk_id, wzrk_pivot}), no slide index; PRD FR8 asks for per-slide impressions."
 
 ## Problem
@@ -52,7 +52,34 @@ the dashboard can't report which slides were actually seen.
 - Component listener callback `onDisplaySlideViewed`.
 - Unit tests for the tracker + the extras dictionary (parallel to FlowEndDetectionTests).
 
+## Changes — React Native (mirror)
+RN differs architecturally (FlatList-based gallery; dedup is an inline Set on the bridge, no
+`ViewedSlidesTracker` class), but the contract and payload are identical.
+- `handler/ActionAttributionExtras.ts`: `slideViewedExtras(elementId, index)` — identity-only
+  `{ wzrk_element_id, wzrk_index: <number> }`, run through the existing `sanitizeExtras` (which
+  stamps `nd_lib_v_name` / `nd_lib_v_code`). No action metadata; numeric `wzrk_index`.
+- `bridge/NativeDisplayBridge.ts`: per-slide dedup Set keyed `` `${unitId}#${index}` `` beside the
+  unit-level `_viewedUnits`; cleared in `releaseViewedUnit` (unmount) and `resetViewedTracker`
+  (parity with Android `ViewedSlidesTracker.remove`). New `pushElementViewedEvent(unitId, elementId,
+  index)` — dedup-gates, builds + sanitizes identity extras, then calls the bound host wrapper's
+  `pushDisplayUnitElementViewedEventForID(unitID, props)` if present (graceful no-op on older hosts
+  → requires `clevertap-react-native` 4.5.0+). Mirrors native reflection + min-version gate.
+- `handler/ActionHandler.ts`: `fireSlideViewed(elementId, index)` → `bridge.pushElementViewedEvent(...)`
+  + `actionListener?.onNotificationSlideViewed?.(unitId, elementId, index, extras)`.
+- `listener/NativeDisplayActionListener.ts`: add `onNotificationSlideViewed?(unitId, elementId, index,
+  extras)` (default no-op; alongside `onDisplayUnitViewed?` / `onDisplayUnitClicked?`).
+- `renderer/containers/GalleryContainer.tsx`: fire per settled slide from `onViewableItemsChanged`;
+  the `tracksViewability` gate is removed from the impression path (kept for indicator/arrow state)
+  so impressions fire even without chrome. Impress the settled index; tail-group at the physical end
+  (when the last item is viewable, impress all visible trailing indices — parity with Flutter's
+  `_impressSettled`). Reset the per-slide dedup + `activeIndex` on gallery node-identity change
+  (parity SDK-6497) and on unmount.
+- Version/deps: `clevertap-react-native` floor `>=4.5.0` (adds `pushDisplayUnitElementViewedEventForID`);
+  RN SDK version → 1.1.0 / code 10100.
+- Tests: `slideViewedExtras` identity-only (no `action_*`, numeric `wzrk_index`, `nd_lib` via sanitize);
+  per-slide dedup + reset; gallery FR8 fire + tail-group.
+
 ## Out of scope (now)
-- Flutter / RN parity (follow-up).
+- Flutter parity (in flight on PR #98).
 - "≥50% visible" impression model (using settled current slide for v1).
 - Any dedicated Core SDK element-viewed method (not needed; using viewed-with-extras).

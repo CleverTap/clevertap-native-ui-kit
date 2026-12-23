@@ -174,6 +174,16 @@ Behaviour-relevant truths observed while implementing all four platforms:
   row is **evenly spaced and horizontally centered** (bottom-center per `IndicatorStyle.position`
   default) — iOS/Flutter initially left-anchored it with uneven spacing; the centered, even row is
   canonical.
+- **Per-slide impressions (FR8)** — beyond the one unit-level `Notification Viewed`, a gallery fires a
+  per-slide `Notification Viewed` as each slide settles (first slide on display, then each after a
+  swipe/snap/autoscroll/arrow), attributed identity-only with `wzrk_element_id` + numeric `wzrk_index`,
+  deduped per `(unitId, index)` per impression and reset on unit exit/re-entry. Android uses a
+  `ViewedSlidesTracker`, iOS a process-level set + `pushSlideViewedEvent`; **RN** reports it through the
+  host SDK's `pushDisplayUnitElementViewedEventForID` (requires `clevertap-react-native` 4.5.0+;
+  graceful no-op below that), deduped via an inline Set on `NativeDisplayBridge`, fired from
+  `GalleryContainer`'s `onViewableItemsChanged` with a tail-group at the physical end (parity with
+  Flutter `_impressSettled`). RN surfaces each to the host via the `onNotificationSlideViewed(unitId,
+  elementId, index, extras)` listener callback. Additive — the unit-level viewed still fires once.
 
 ---
 
