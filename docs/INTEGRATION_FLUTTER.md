@@ -85,6 +85,27 @@ Two integration paths are supported:
 
 You can also run the Display SDK in standalone mode (no Core SDK, no `clevertap_plugin`) and feed JSON manually — see [Approach 2](#approach-2--custom-rendering).
 
+> **Follow the standard `clevertap_plugin` setup — don't rely on static calls alone.**
+> Per the official CleverTap Flutter integration, create the plugin instance once at
+> startup and complete the iOS `AppDelegate` wiring:
+> ```dart
+> // main() — standard clevertap_plugin setup (also registers the Flutter library
+> // tag with the Core SDK, so events carry `lib: Flutter` + the plugin version).
+> CleverTapPlugin();
+> ```
+> ```swift
+> // iOS AppDelegate didFinishLaunchingWithOptions:
+> CleverTap.autoIntegrate()
+> GeneratedPluginRegistrant.register(with: self)
+> CleverTapPlugin.sharedInstance()?.applicationDidLaunch(options: launchOptions)
+> ```
+> On **Android** the plugin auto-registers the library natively on attach, but on
+> **iOS** the `lib` / version tag is registered **only** when the Dart
+> `CleverTapPlugin()` instance is created. If you integrate ND through
+> `bindCleverTap()` + static calls only (no instance), iOS events will omit the
+> `lib` fields (they'll show just the native `SDK Version`). Creating the instance
+> is the documented fix — not a workaround.
+
 ---
 
 ## Approach 1 — Slot-based integration (recommended)
