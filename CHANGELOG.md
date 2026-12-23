@@ -11,6 +11,43 @@ name the platform. Git tags follow the per-platform convention: iOS and Android
 use a bare semver tag (e.g. `1.0.0`); React Native and Flutter use a prefixed tag
 (e.g. `react-native-v1.0.0`).
 
+## [Flutter 1.1.0] - 2026-12-23
+
+**Official support for Native Display carousels on Flutter.** Dashboard-authored
+carousels now render as fully native Flutter widgets — no WebViews — at parity with the
+Android and iOS SDKs. Published as `clevertap_native_display` 1.1.0 (core) and
+`clevertap_plugin_with_native_display` 1.1.0 (Core SDK auto-wiring). The `VIDEO` and
+`HTML` add-ons are unchanged and remain at 1.0.0.
+
+### Added
+
+- **Carousel (gallery) rendering.** Horizontal or vertical carousels from a single JSON
+  config. In free-flow mode each slide keeps its own `width` — a `percent` width
+  resolves against the carousel content width — so slides of different widths sit side
+  by side with neighbours peeking, and a full-width (`100%`) slide fills the carousel
+  edge to edge. Supports page indicators (`showIndicators`, placed by position), snap
+  (`none` / `start` / `center` / `end`), navigation arrows, auto-scroll, and looping.
+  Settles cleanly at the end so the last slide and its indicator dot stay reachable, and
+  resets to its initial slide when the config changes.
+- **Per-slide impression analytics.** Alongside the carousel-level `Notification
+  Viewed`, a `Notification Viewed` fires for each slide as it settles — surfaced via the
+  new `onNotificationSlideViewed(unitId, elementId, index, extras)` callback and the
+  `NativeDisplayAttribution.onSlideViewed` sink, attributed with `wzrk_element_id` (slide
+  id) and `wzrk_index` (0-based slide index). `bindCleverTap()` auto-wires it to
+  `pushDisplayUnitElementViewedEvent`, so the recommended slot-based path reports slide
+  impressions with no extra wiring. Requires CleverTap Core SDK **Android 9.0.0+** /
+  **iOS 7.9.0+**; on older Core versions per-slide reporting is skipped (no crash) while
+  the carousel-level `Notification Viewed` continues to fire.
+
+### Fixed
+
+- Free-flow slides no longer stretch full-width when the host gives the root gallery
+  unbounded width (parity with native sizing).
+- Gallery page indicators follow the indicator position, not the scroll axis.
+- `aspectRatio` honours `width.percent` and derives height from the resolved width.
+- Invalid `animation` / `easing` enum values from the backend fall back safely and warn,
+  instead of failing config parse.
+
 ## [iOS & Android 1.1.0] - 2026-12-21
 
 **Official support for Native Display carousels.** Dashboard-authored carousels now
@@ -134,6 +171,7 @@ Initial release.
 - Two integration paths on each platform: slot-based rendering (recommended) and
   custom / standalone rendering where you feed JSON yourself.
 
+[Flutter 1.1.0]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/flutter-v1.1.0
 [iOS & Android 1.1.0]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/1.1.0
 [iOS 1.0.1]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/1.0.1
 [React Native 1.0.0]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/react-native-v1.0.0

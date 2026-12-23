@@ -18,6 +18,7 @@ import 'elements/spacer_element.dart';
 import 'elements/text_element.dart';
 import 'native_display_scope.dart';
 import 'nd_element_registry.dart';
+import 'sizing_plan.dart';
 import 'style_applier.dart';
 
 class NativeDisplayRenderer extends StatelessWidget {
@@ -154,18 +155,52 @@ class NativeDisplayRenderer extends StatelessWidget {
 
   /// Wraps [child] with an [AspectRatio] or [SizedBox] for fixed/ratio sizing.
   ///
-  /// Mirrors the Android/iOS rule:
-  ///   - AR is applied unless BOTH width AND height are fixed (dp/sp/px).
+  /// Mirrors the Android/iOS rule via the shared [resolveSizingPlan]:
+  ///   - When aspectRatio is active (present, > 0, NOT both-fixed dp/px) the
+  ///     parent resolves the DRIVING dimension (width, or height for the rare
+  ///     height-only inverse) and [AspectRatio] derives the OTHER one. We must
+  ///     NOT also force the derived dimension here — that is exactly the
+  ///     conflict this fix removes.
   ///   - Percent is NOT treated as "fixed", so AR wins over percent dimensions.
   ///
-  /// Percent sizing is handled by the parent container (not here) to avoid
-  /// using FractionallySizedBox inside Stack/Positioned where constraints are loose.
+  /// Percent sizing itself is applied by the parent container (not here) to
+  /// avoid using FractionallySizedBox inside Stack/Positioned where constraints
+  /// are loose; this wrapper only contributes the AspectRatio (ratio case) or a
+  /// fixed-dimension SizedBox (non-ratio case).
   Widget _wrapWithSizing(Widget child, Layout? layout) {
     if (layout == null) return child;
 
+    final plan = resolveSizingPlan(layout);
+
+    // AspectRatio derives the non-driving dimension from the driving one.
+    if (plan.aspectRatioActive) {
+      Widget boxed = AspectRatio(aspectRatio: plan.ratio!, child: child);
+      // When the DRIVING dimension is a fixed unit (dp/sp/px), apply it HERE so
+      // the ratio derives the other side from a concrete size — e.g.
+      // `{width:200dp, aspectRatio:2}` must render 200×100, not fill the parent.
+      // (Parity with Android's `width(value.dp).aspectRatio(r)` ordering.) When
+      // the driver is a percent / match_parent, it is resolved by the parent
+      // container instead (FractionallySizedBox / Positioned / explicit SizedBox),
+      // so we leave it alone here to avoid double-sizing.
+      final driver = plan.heightDriven ? layout.height : layout.width;
+      final driverIsFixed = driver != null &&
+          driver.special == null &&
+          driver.unit != DimensionUnit.percent &&
+          driver.value > 0;
+      if (driverIsFixed) {
+        boxed = SizedBox(
+          width: plan.heightDriven ? null : driver.value,
+          height: plan.heightDriven ? driver.value : null,
+          child: boxed,
+        );
+      }
+      return boxed;
+    }
+
+    // No active aspectRatio: honor fixed (dp/sp/px) dimensions directly.
+    // Percent / special dimensions are handled by the parent container.
     final w = layout.width;
     final h = layout.height;
-
     final wIsFixed = w != null &&
         w.special == null &&
         w.unit != DimensionUnit.percent &&
@@ -174,11 +209,6 @@ class NativeDisplayRenderer extends StatelessWidget {
         h.special == null &&
         h.unit != DimensionUnit.percent &&
         h.value > 0;
-
-    final ar = layout.aspectRatio;
-    if (ar != null && ar > 0 && !(wIsFixed && hIsFixed)) {
-      return AspectRatio(aspectRatio: ar, child: child);
-    }
 
     if (wIsFixed || hIsFixed) {
       return SizedBox(

@@ -19,6 +19,29 @@ typedef NativeDisplayNotificationClicked = void Function(
   Map<String, Object?> extras,
 );
 
+/// Signature for the per-slide "Notification Viewed" attribution callback (FR8).
+///
+/// Fired when a gallery slide becomes the settled current slide (the first slide
+/// on display, and each slide as it settles after scroll/snap/autoscroll/arrow)
+/// inside a [NativeDisplayView] that was given a `unitId`. Additive to the
+/// unit-level [NativeDisplayNotificationViewed] — the overall carousel impression
+/// still fires once.
+///
+/// - [unitId] is the CleverTap display unit id (`wzrk_id`).
+/// - [elementId] is the settled slide (gallery child) node id.
+/// - [index] is the 0-based settled slide index.
+/// - [extras] is the flattened, sanitized attribution payload
+///   ([ActionAttributionExtras.slideViewedExtras]) — the host feeds it straight
+///   into `clevertap_plugin.pushDisplayUnitViewedEvent(unitId, extras)`
+///   (viewed-with-extras), exactly how element clicks attribute via
+///   `pushDisplayUnitElementClickedEvent`.
+typedef NativeDisplayNotificationSlideViewed = void Function(
+  String unitId,
+  String elementId,
+  int index,
+  Map<String, Object?> extras,
+);
+
 /// Signature for the host open-url interceptor. Mirrors the native SDKs'
 /// `onOpenUrl(url, openInBrowser) -> Bool`: called before the SDK opens an
 /// `open_url` action. Return `true` to signal the host handled the URL itself
@@ -49,6 +72,10 @@ class NativeDisplayScope extends InheritedWidget {
   final Map<String, Style> styles;
   final String? unitId;
   final NativeDisplayNotificationClicked? onClicked;
+
+  /// Per-slide impression callback (FR8); `null` when none was given. Read by the
+  /// gallery renderer to surface a `Notification Viewed` per settled slide.
+  final NativeDisplayNotificationSlideViewed? onSlideViewed;
   final NativeDisplayOpenUrlCallback? onOpenUrl;
 
   /// Per-view client default font family (overrides [NativeDisplayFont.defaultFamily]).
@@ -63,6 +90,7 @@ class NativeDisplayScope extends InheritedWidget {
     required this.styles,
     required this.unitId,
     required this.onClicked,
+    this.onSlideViewed,
     this.onOpenUrl,
     this.fontFamily,
     this.fontResolver,
@@ -86,6 +114,11 @@ class NativeDisplayScope extends InheritedWidget {
   static NativeDisplayNotificationClicked? onClickedOf(BuildContext context) =>
       of(context)?.onClicked;
 
+  /// Per-slide impression callback (FR8), or `null`.
+  static NativeDisplayNotificationSlideViewed? onSlideViewedOf(
+          BuildContext context) =>
+      of(context)?.onSlideViewed;
+
   /// Host open-url interceptor, or `null`.
   static NativeDisplayOpenUrlCallback? onOpenUrlOf(BuildContext context) =>
       of(context)?.onOpenUrl;
@@ -103,6 +136,7 @@ class NativeDisplayScope extends InheritedWidget {
       !identical(styles, old.styles) ||
       unitId != old.unitId ||
       onClicked != old.onClicked ||
+      onSlideViewed != old.onSlideViewed ||
       onOpenUrl != old.onOpenUrl ||
       fontFamily != old.fontFamily ||
       fontResolver != old.fontResolver;

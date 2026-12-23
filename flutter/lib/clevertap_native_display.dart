@@ -42,6 +42,7 @@ export 'src/renderer/native_display_view.dart'
         NativeDisplayComponentListener,
         NativeDisplayNotificationViewed,
         NativeDisplayNotificationClicked,
+        NativeDisplayNotificationSlideViewed,
         NativeDisplayOpenUrlCallback;
 // Pluggable element renderers (VIDEO/HTML live in optional add-on packages).
 // These are the registry + the small helper surface a host-provided element

@@ -90,6 +90,47 @@ Widget _buildPageView(NativeDisplayContainer node, List<Widget> children, Galler
 }
 ```
 
+#### GALLERY cross-platform gotchas (Android is the source of truth)
+
+1. **Lazy / unbounded-host sizing — pin the root width up front (SDK-6458 follow-up).**
+   A root `free_flow` GALLERY hosted in a lazy / unbounded-height viewport (vertical
+   `ListView` / `SingleChildScrollView`: bounded width, UNBOUNDED height) with
+   `NativeDisplayView(parentSize: null)` could reach the inner `LayoutBuilder` with a 0 /
+   unbounded main-axis width. `_FlowGallery`'s `mainBounded` guard then turned OFF per-slide
+   percent resolution, so each `width: 40%` slide self-sized to its content and rendered
+   full-width. Two rules keep Flutter matching native:
+   - `_resolveRootWidth` falls back to the **screen width** when `parentWidth <= 0` (the same
+     last-resort the height path already used). Native `resolveRootWidthPx` returns `0f` here,
+     but Android never hits it: `BoxWithConstraints` in the vertical-list sample always gives a
+     bounded width. Flutter hosts *can* propose unbounded width, so the fallback is a faithful
+     adaptation, not a divergence.
+   - For an `aspectRatio` root, **pin the resolved width with a `SizedBox` before** the
+     `AspectRatio` widget derives height (`_applyRootSizing` width-driven branch). The
+     `AspectRatio` widget alone cannot bound an unbounded incoming width — so rely on the pin,
+     never on `AspectRatio` to bound width. This mirrors Android's modifier order
+     `fillMaxWidth(f).aspectRatio(r)` (width first, ratio derives height). The rare height-only
+     inverse is left to `AspectRatio`.
+
+2. **Indicator dots row/column follows POSITION, not the scroll axis (SDK-6498).**
+   `_buildIndicators` chooses `Column` only when the resolved indicator position is
+   `left` / `right`; the default / `top` / `bottom` positions lay the dots out as a `Row` —
+   independent of `orientation`. A VERTICAL carousel with the default position shows a
+   bottom-centre horizontal row of dots (not a column over the content). Parity with Android
+   `RenderGalleryIndicators`: `asRow = position != LEFT && position != RIGHT`. Use the
+   `_indicatorIsColumn(style.position)` helper, never `_isVertical`, to decide.
+
+3. **Reset scroll + impressions on config change, keyed by slide keys (SDK-6497).**
+   When a NEW unit composes at the same slot (Flutter reuses the gallery `State` via
+   `didUpdateWidget`), scroll must reset to the initial slide and per-slide impressions must
+   re-arm; the SAME unit recomposing (identical slide ids, e.g. rotation) must PRESERVE
+   position. Both engines compare `(node.id, ordered child ids, initialPage)` via
+   `_galleryIdentityChanged`; on a change `_FlowGallery._resetToInitial` clears
+   `_appliedInitial` / `_impressedInitial`, re-points the dots notifier and jumps the scroller
+   to the initial offset (post-frame, guarded by `hasClients` / `mounted`), and
+   `_SnappingGallery` recreates its `PageController` at the initial page and clears
+   `_impressedInitial`. Parity with Android's `rememberGalleryListState` keyed
+   `rememberSaveable` (`container.id` + slide keys + `initialPage`).
+
 ---
 
 ## Element Rendering

@@ -46,6 +46,22 @@ void main() {
       expect(AnimationType.fromJson('fade_slide_in'), AnimationType.fadeSlideIn);
     });
 
+    test('AnimationType tolerates unknown value → none (no throw)', () {
+      // Backend may emit invalid animation enums (e.g. "instant"). These must
+      // resolve to the no-animation default, never throw. Parity with Android's
+      // lenient AnimationTypeSerializer.
+      expect(() => AnimationType.fromJson('instant'), returnsNormally);
+      expect(AnimationType.fromJson('instant'), AnimationType.none);
+      expect(AnimationType.fromJson(''), AnimationType.none);
+    });
+
+    test('Easing tolerates unknown value → linear (no throw)', () {
+      // Unknown easing value falls back to linear (parity with Android's
+      // EasingSerializer), never throws.
+      expect(() => Easing.fromJson('bogus'), returnsNormally);
+      expect(Easing.fromJson('bogus'), Easing.linear);
+    });
+
     test('TextDimensionUnit parses platform and percent', () {
       expect(TextDimensionUnit.fromJson('platform'), TextDimensionUnit.platform);
       expect(TextDimensionUnit.fromJson('percent'), TextDimensionUnit.percent);
@@ -553,5 +569,81 @@ void main() {
       expect(a.delay, 100);
       expect(a.easing, Easing.easeInOut);
     });
+
+    test('NDAnimation tolerates invalid animation enums without throwing', () {
+      // The backend is known to send invalid animation enums (e.g.
+      // type: "instant"). Parsing must not throw or break the config: the bad
+      // animation type resolves to the no-animation default, the bad easing to
+      // linear, and all other fields remain intact.
+      late final NDAnimation a;
+      expect(
+        () => a = NDAnimation.fromJson(const {
+          'type': 'instant',
+          'duration': 450,
+          'delay': 75,
+          'easing': 'bogus',
+        }),
+        returnsNormally,
+      );
+      expect(a.type, AnimationType.none);
+      expect(a.easing, Easing.linear);
+      // Rest of the animation config is untouched.
+      expect(a.duration, 450);
+      expect(a.delay, 75);
+    });
+
+    test('NDAnimation keeps ease_out default when easing key is absent', () {
+      // Omitting the easing key must still yield the ease_out default (parity
+      // with Android's Animation data-class default), distinct from the
+      // unknown-VALUE fallback (linear).
+      final a = NDAnimation.fromJson(const {'type': 'fade_in'});
+      expect(a.easing, Easing.easeOut);
+      expect(a.type, AnimationType.fadeIn);
+    });
+  });
+
+  test('config with invalid animation enums still parses fully', () {
+    // End-to-end: an otherwise-valid config whose node carries an invalid
+    // animation block (type: "instant", easing: "bogus") must parse without
+    // throwing — the bad animation degrades to none/linear while the rest of
+    // the config (ids, text, structure) stays intact.
+    const raw = '''
+    {
+      "version": "1.0",
+      "root": {
+        "type": "container",
+        "id": "root",
+        "containerType": "vertical",
+        "children": [
+          {
+            "type": "element",
+            "id": "title",
+            "elementType": "TEXT",
+            "text": "Hello",
+            "animation": { "type": "instant", "easing": "bogus" }
+          }
+        ]
+      }
+    }
+    ''';
+    late final NativeDisplayConfig config;
+    expect(
+      () => config = NativeDisplayConfig.fromJson(
+          jsonDecode(raw) as Map<String, dynamic>),
+      returnsNormally,
+    );
+
+    final root = config.root;
+    expect(root, isA<NativeDisplayContainer>());
+    final container = root as NativeDisplayContainer;
+    expect(container.containerType, ContainerType.vertical);
+    expect(container.children, hasLength(1));
+
+    // The child's invalid animation degraded safely, everything else intact.
+    final child = container.children.single as NativeDisplayElement;
+    expect(child.id, 'title');
+    expect(child.animation, isNotNull);
+    expect(child.animation!.type, AnimationType.none);
+    expect(child.animation!.easing, Easing.linear);
   });
 }
