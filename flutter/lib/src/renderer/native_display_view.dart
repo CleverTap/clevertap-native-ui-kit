@@ -17,7 +17,10 @@ export 'native_display_font.dart'
         NativeDisplayFontContext,
         NativeDisplayFontResolver;
 export 'native_display_scope.dart'
-    show NativeDisplayNotificationClicked, NativeDisplayOpenUrlCallback;
+    show
+        NativeDisplayNotificationClicked,
+        NativeDisplayNotificationSlideViewed,
+        NativeDisplayOpenUrlCallback;
 
 typedef NativeDisplayActionListener = void Function(
     String action, String nodeId, Map<String, dynamic>? params);
@@ -87,6 +90,18 @@ class NativeDisplayView extends StatefulWidget {
   /// `clevertap_plugin.pushDisplayUnitElementClickedEvent(unitId, extras)`.
   final NativeDisplayNotificationClicked? onNotificationClicked;
 
+  /// Fired per gallery slide as it becomes the settled current slide (FR8) when
+  /// [unitId] is non-null/non-empty — the first slide on display, and each slide
+  /// as it settles after scroll/snap/autoscroll/arrow. Deduped once per
+  /// `(unitId, slideIndex)` per impression; re-fires when the unit leaves and
+  /// re-enters the screen. Additive to [onNotificationViewed] (the unit-level
+  /// impression still fires once). Delivers the sanitized
+  /// [ActionAttributionExtras.slideViewedExtras] payload (`wzrk_element_id` /
+  /// `wzrk_index` + the slide action's BE metadata); the host forwards it to
+  /// `clevertap_plugin.pushDisplayUnitViewedEvent(unitId, extras)`
+  /// (viewed-with-extras). Gallery-only — non-gallery units never fire it.
+  final NativeDisplayNotificationSlideViewed? onNotificationSlideViewed;
+
   final NativeDisplayActionListener? actionListener;
   final NativeDisplayComponentListener? componentListener;
 
@@ -129,6 +144,7 @@ class NativeDisplayView extends StatefulWidget {
     this.unitId,
     this.onNotificationViewed,
     this.onNotificationClicked,
+    this.onNotificationSlideViewed,
     this.actionListener,
     this.componentListener,
     this.onOpenUrl,
@@ -187,6 +203,8 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
         NativeDisplayAttribution.instance.onViewed;
     final onClicked = widget.onNotificationClicked ??
         NativeDisplayAttribution.instance.onClicked;
+    final onSlideViewed = widget.onNotificationSlideViewed ??
+        NativeDisplayAttribution.instance.onSlideViewed;
 
     // Optimization: when root has only fixed (dp) dimensions and no aspectRatio,
     // skip LayoutBuilder — constraints are already known from the JSON values.
@@ -203,6 +221,7 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
             styles: _resolvedStyles,
             unitId: widget.unitId,
             onClicked: onClicked,
+            onSlideViewed: onSlideViewed,
             onOpenUrl: widget.onOpenUrl,
             fontFamily: widget.fontFamily,
             fontResolver: widget.fontResolver,
@@ -221,9 +240,13 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
       );
     }
 
-    // Final fallback only — the real device screen height. Matches native's last
-    // resort (`displayMetrics.heightPixels` / `UIScreen.main.bounds.height`).
-    final screenHeight = MediaQuery.sizeOf(context).height;
+    // Final fallback only — the real device screen size. Matches native's last
+    // resort (`displayMetrics` / `UIScreen.main.bounds`). Used for BOTH axes so
+    // width has the same safety net as height (an unbounded incoming width must
+    // not resolve the root — and therefore the carousel content box — to 0).
+    final screenSize = MediaQuery.sizeOf(context);
+    final screenHeight = screenSize.height;
+    final screenWidth = screenSize.width;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -238,14 +261,16 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
         final parentHeight = widget.parentSize?.height ??
             (constraints.maxHeight.isFinite ? constraints.maxHeight : 0.0);
 
-        final rootWidth = _resolveRootWidth(layout, parentWidth);
-        final rootHeight = _computeRootHeight(layout, parentWidth, parentHeight, screenHeight);
+        final rootWidth = _resolveRootWidth(layout, parentWidth, screenWidth);
+        final rootHeight =
+            _computeRootHeight(layout, parentWidth, parentHeight, screenHeight, screenWidth);
 
         Widget child = NativeDisplayScope(
           rootHeight: rootHeight,
           styles: _resolvedStyles,
           unitId: widget.unitId,
           onClicked: onClicked,
+          onSlideViewed: onSlideViewed,
           onOpenUrl: widget.onOpenUrl,
           fontFamily: widget.fontFamily,
           fontResolver: widget.fontResolver,
@@ -298,8 +323,25 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
     final ar = layout.aspectRatio;
     final hasAR = ar != null && ar > 0;
 
-    // AR takes precedence; the AspectRatio widget applies the visual constraint.
-    if (hasAR) return child;
+    // AR takes precedence; the AspectRatio widget (in NativeDisplayRenderer)
+    // derives the NON-driving dimension. But the AspectRatio widget alone can
+    // only bound the width when its incoming width is already bounded — in a host
+    // that proposes an unbounded width it would collapse/overflow (the carousel
+    // content box resolves to 0 / infinity and percent slides stop resolving), and
+    // it also ignores a percent width < 100%. So in the normal width-driven case
+    // we PIN the resolved width here, mirroring Android's
+    // `fillMaxWidth(fraction).aspectRatio(ratio)` (width first, ratio derives
+    // height). The rare height-only inverse (width absent) is left to AspectRatio.
+    if (hasAR) {
+      final heightDriven = rw == null && rh != null;
+      if (!heightDriven && rootWidth > 0) {
+        return Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: rootWidth, child: child),
+        );
+      }
+      return child;
+    }
 
     final hasPercentWidth =
         rw != null && rw.special == null && rw.unit == DimensionUnit.percent && rw.value > 0;
@@ -328,13 +370,19 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
   }
 
   /// Faithful port of native `resolveRootWidthPx`: null/special width → parent
-  /// width; dp/sp/px → value; percent → parentWidth × value/100 (0 if the parent
-  /// width is unknown).
-  double _resolveRootWidth(Layout? layout, double parentWidth) {
+  /// width; dp/sp/px → value; percent → parentWidth × value/100.
+  ///
+  /// When the parent width is unknown (`parentWidth <= 0`, e.g. `parentSize` is
+  /// null and the incoming width is unbounded) we fall back to [screenWidth] — the
+  /// same last-resort [_computeRootHeight] already uses for height. Without this
+  /// the root (and therefore the gallery content box it feeds) resolves to 0,
+  /// which makes `free_flow` percent slides stop resolving and render full-width.
+  double _resolveRootWidth(Layout? layout, double parentWidth, double screenWidth) {
+    final effParent = parentWidth > 0 ? parentWidth : screenWidth;
     final w = layout?.width;
-    if (w == null || w.special != null) return parentWidth;
+    if (w == null || w.special != null) return effParent;
     return switch (w.unit) {
-      DimensionUnit.percent => parentWidth > 0 ? parentWidth * w.value / 100.0 : 0.0,
+      DimensionUnit.percent => effParent * w.value / 100.0,
       _ => w.value, // dp/sp/px as logical pixels
     };
   }
@@ -353,6 +401,7 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
     double parentWidth,
     double parentHeight,
     double screenHeight,
+    double screenWidth,
   ) {
     final h = layout?.height;
 
@@ -364,7 +413,7 @@ class _NativeDisplayViewState extends State<NativeDisplayView> {
     // 2. Aspect ratio + known width.
     final ar = layout?.aspectRatio;
     if (ar != null && ar > 0) {
-      final rootWidth = _resolveRootWidth(layout, parentWidth);
+      final rootWidth = _resolveRootWidth(layout, parentWidth, screenWidth);
       if (rootWidth > 0) return rootWidth / ar;
     }
 
