@@ -116,6 +116,24 @@ function spreadInto(out: Record<string, unknown>, source: Record<string, unknown
 }
 
 /**
+ * Build the identity-only extras for a per-slide "Notification Viewed"
+ * (gallery slide impression, FR8). Unlike click attribution this carries NO
+ * action / click metadata — just which slide was seen:
+ *   - wzrk_element_id - the slide node's id
+ *   - wzrk_index      - the slide's position in the gallery, as a NUMBER
+ *
+ * Run the result through `sanitizeExtras` at the bridge boundary to stamp the
+ * ND SDK version (nd_lib_v_name / nd_lib_v_code). Mirrors Flutter's
+ * `ActionAttributionExtras.slideViewedExtras` key-for-key (identity-only).
+ */
+export function slideViewedExtras(elementId: string, index: number): Record<string, unknown> {
+  return {
+    wzrk_element_id: elementId,
+    wzrk_index: index,
+  };
+}
+
+/**
  * Clean extras for the bridge and stamp on the ND SDK version so every event
  * can be tied to a build. Run raw extras through this before sending them to
  * the Core SDK. Always returns at least { nd_lib_v_name, nd_lib_v_code };

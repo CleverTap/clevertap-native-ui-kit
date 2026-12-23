@@ -253,6 +253,23 @@ actionListener?.onTrackEvent?.('Notification Viewed', undefined);
 The bridge forwards to `CleverTap.pushDisplayUnitViewedEventForID(unitId)`
 which records the impression on the backend.
 
+> **Carousels fire a second, per-slide impression too.** The step above is the
+> one unit-level "Notification Viewed" every unit fires. A `GALLERY` unit fires
+> an *additional* "Notification Viewed" for each slide as it settles into view -
+> the first slide on display, and each subsequent slide after a
+> swipe/snap/autoscroll/arrow. This happens later, from inside
+> `GalleryContainer` (Step 14), not here: when a slide settles,
+> `ActionHandler.fireSlideViewed(elementId, index)` calls
+> `bridge.pushElementViewedEvent(unitId, elementId, index)` - which forwards to
+> the host SDK's `pushDisplayUnitElementViewedEventForID(unitId, extras)` with
+> identity-only extras (`wzrk_element_id`, numeric `wzrk_index`) - and notifies
+> `actionListener.onNotificationSlideViewed(unitId, elementId, index, extras)`.
+> It is deduped per `(unitId, slideIndex)` per impression (a per-slide Set beside
+> the unit-level `_viewedUnits`), reset when the gallery unmounts or its node
+> identity changes. Per-slide reporting requires `clevertap-react-native`
+> 4.5.0+; on older hosts `pushDisplayUnitElementViewedEventForID` is absent, so
+> the call is a graceful no-op and only the unit-level viewed above fires.
+
 ### Step 11 - construct the action handler
 
 ```ts

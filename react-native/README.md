@@ -34,6 +34,7 @@ Works with both kinds of React Native apps: plain ("bare") React Native and Expo
 - [Set up - Expo](#set-up---expo)
 - [Optional UI features](#optional-ui-features)
 - [Using it in your code](#using-it-in-your-code)
+- [Carousels and galleries](#carousels-and-galleries)
 - [FAQ and troubleshooting](#faq-and-troubleshooting)
 - [Reference and advanced](#reference-and-advanced)
 
@@ -377,6 +378,74 @@ export function Campaigns() {
 
 For placing campaigns into named slots, or handling taps and custom actions, see
 the runnable [`example/`](https://github.com/CleverTap/clevertap-native-ui-kit/tree/main/react-native/example) app, which shows every integration pattern.
+
+## Carousels and galleries
+
+A campaign can be a **carousel** (also called a gallery) - a row or column of
+slides the user swipes through. You do not build it. As with every other
+campaign, it is designed on the CleverTap dashboard and arrives as JSON; the SDK
+draws it as a native, swipeable carousel. You render it exactly like any other
+unit - `<NativeDisplayView unit={unit} />` - and nothing in your code changes
+whether the unit is a single banner or a carousel.
+
+Carousels are described by a `GALLERY` container in the JSON. The dashboard sets
+how it behaves; the SDK already supports the full set of controls:
+
+| Control | What it does |
+|---|---|
+| `mode` | `snapping` (one full-width slide per page), `free_flow` (each slide keeps its own width, with neighbouring slides peeking at the edges - the dashboard carousel), or `free_flow_grid` (a fixed number of equal-width columns per view). |
+| `peek` | `{ before, after }` - how much of the previous / next slide peeks in at the edges in `free_flow`. |
+| `snapBehavior` | Whether and how a swipe snaps to a slide: `none`, `start`, `center`, or `end`. |
+| `showIndicators` | Show the page-dot indicators. |
+| `indicatorStyle.position` | Where the dots sit: `top`, `bottom`, `left`, or `right` (plus size, spacing, and colours). |
+| `initialPage` | Which slide is shown first. |
+| `infiniteScroll` | Loop from the last slide back to the first. |
+| `autoScrollInterval` | Auto-advance slides after this many milliseconds. |
+| `itemsPerView` | Columns per view in `free_flow_grid`. |
+
+These are authored on the dashboard - you only need to know they exist when you
+are reasoning about how a campaign will look. Carousels that use gradients or
+other rich backgrounds still rely on the optional libraries described in
+[Optional UI features](#optional-ui-features).
+
+### Per-slide impressions
+
+A carousel reports impressions at two levels. As with any unit, it fires one
+**Notification Viewed** for the carousel as a whole when it first appears. In
+addition, it fires a **Notification Viewed** for each individual slide as that
+slide settles into view - so reporting can measure which slides were actually
+seen, not just that the carousel was shown. Each per-slide event is attributed
+with the slide's element id (`wzrk_element_id`) and its 0-based position
+(`wzrk_index`). A slide is counted once per impression; swiping back to a slide
+you have already seen does not re-count it, and the whole carousel re-counts if
+it leaves the screen and comes back.
+
+If you run your own analytics, you can observe each per-slide impression with a
+new listener callback:
+
+```ts
+import type { NativeDisplayActionListener } from '@clevertap/native-display-sdk';
+
+const listener: NativeDisplayActionListener = {
+  // ...your other callbacks...
+  onNotificationSlideViewed(unitId, elementId, index, extras) {
+    // The SDK has ALREADY reported this to CleverTap. This is just a heads-up
+    // for your own analytics - do not push the event again yourself.
+    console.log(`slide ${index} (${elementId}) of ${unitId} seen`, extras);
+  },
+};
+```
+
+As with `onDisplayUnitViewed`, the SDK has already sent the event to CleverTap;
+the callback is only a notification for the host.
+
+> **Per-slide impressions need `clevertap-react-native` 4.5.0 or newer.** The
+> per-slide event is reported through the main CleverTap SDK's
+> `pushDisplayUnitElementViewedEventForID`, which first shipped in
+> `clevertap-react-native` 4.5.0. On an older host SDK, per-slide reporting is
+> simply skipped - nothing crashes, and the carousel-level Notification Viewed
+> still fires as usual. This is the same minimum this package already requires
+> (see [Before you start](#before-you-start)).
 
 ## FAQ and troubleshooting
 

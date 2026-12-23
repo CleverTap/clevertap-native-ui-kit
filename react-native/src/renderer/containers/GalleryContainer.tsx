@@ -22,6 +22,7 @@ import {
 import { BackgroundRenderer } from '../BackgroundRenderer';
 import { TappableContainer } from '../TappableContainer';
 import { makeSlideKeyExtractor } from './galleryKeys';
+import { slidesToImpress, activeIndexFor } from './galleryImpressions';
 
 interface GalleryContainerProps {
   node: NativeDisplayContainer;
@@ -175,11 +176,13 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   const indicatorStyle = galleryConfig?.indicatorStyle;
   const showArrows = galleryConfig?.showArrows ?? false;
   const arrowStyleCfg = galleryConfig?.arrowStyle;
-  // Track which item is visible only when indicators or arrows need it. This
-  // value comes from the node config. It does not change while the gallery is
-  // mounted. So the onViewableItemsChanged prop keeps a stable identity, which
-  // FlatList requires.
+  // Whether the on-screen chrome (dots / arrows) needs the active-index STATE.
+  // Per-slide impressions fire regardless (they only need viewability), so this
+  // gates the setState, not the callback. Read inside the stable callback via a
+  // ref so the callback keeps a constant identity, which FlatList requires.
   const tracksViewability = showIndicators || showArrows;
+  const tracksViewabilityRef = useRef(tracksViewability);
+  tracksViewabilityRef.current = tracksViewability;
   const peek = galleryConfig?.peek;
   // Default to 'center' to match native, which always centers the focused item.
   // Only matters for peek carousels - without peek there's no snapToInterval so
@@ -198,6 +201,13 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   // identity (FlatList rejects a changing onViewableItemsChanged). Updated each render.
   const countRef = useRef(node.children.length);
   countRef.current = node.children.length;
+  // Latest children / actionHandler / chrome flag, read from inside the stable
+  // viewability callback via refs so the callback keeps a constant identity
+  // (FlatList requires it) while still seeing up-to-date values.
+  const childrenRef = useRef(node.children);
+  childrenRef.current = node.children;
+  const actionHandlerRef = useRef(actionHandler);
+  actionHandlerRef.current = actionHandler;
 
   // Container dimensions
   const containerWidth =
@@ -264,17 +274,40 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     flatListRef.current?.scrollToIndex({ index, animated });
   }, []);
 
+  // free_flow has no getItemLayout, so scrollToIndex to an unmeasured (off-screen)
+  // slide throws "scrollToIndex should be used in conjunction with getItemLayout".
+  // Catch it: jump to an estimated offset, then retry the index once layout has
+  // caught up. Non-animated so there is no visible double-scroll.
+  const onScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      const offset = info.averageItemLength * info.index;
+      flatListRef.current?.scrollToOffset({ offset, animated: false });
+      setTimeout(() => {
+        flatListRef.current?.scrollToIndex({ index: info.index, animated: false });
+      }, 50);
+    },
+    [],
+  );
+
   const scrollToPrev = useCallback(() => {
     const count = node.children.length;
     const current = activeIndexRef.current;
     let next = current - 1;
+    // Wrapping from the first slide back to the last would otherwise animate a
+    // long forward rewind; jump instantly so the wrap reads as seamless (R1).
+    let animated = true;
     if (next < 0) {
-      next = infiniteScroll ? count - 1 : 0;
+      if (!infiniteScroll) {
+        next = 0;
+      } else {
+        next = count - 1;
+        animated = false;
+      }
     }
     if (next !== current) {
       activeIndexRef.current = next;
       setActiveIndex(next);
-      scrollToIndex(next, true);
+      scrollToIndex(next, animated);
     }
   }, [infiniteScroll, node.children.length, scrollToIndex]);
 
@@ -282,13 +315,21 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     const count = node.children.length;
     const current = activeIndexRef.current;
     let next = current + 1;
+    // Wrapping from the last slide to the first would otherwise animate a long
+    // backward rewind; jump instantly so the wrap reads as seamless (R1).
+    let animated = true;
     if (next >= count) {
-      next = infiniteScroll ? 0 : count - 1;
+      if (!infiniteScroll) {
+        next = count - 1;
+      } else {
+        next = 0;
+        animated = false;
+      }
     }
     if (next !== current) {
       activeIndexRef.current = next;
       setActiveIndex(next);
-      scrollToIndex(next, true);
+      scrollToIndex(next, animated);
     }
   }, [infiniteScroll, node.children.length, scrollToIndex]);
 
@@ -333,20 +374,50 @@ export const GalleryContainer = React.memo(function GalleryContainer({
         .map((v) => v.index)
         .filter((i): i is number => i != null);
       if (indices.length === 0) return;
-      const leading = indices[0]!;
-      const lastVisible = indices[indices.length - 1]!;
-      // At the physical end the last slide can never become the leading item in a
-      // peek carousel, so the leading index saturates below the last — leaving the
-      // final dot unselectable and preventing autoscroll from wrapping. When the
-      // last slide is visible after scrolling, pin the active index to it so the
-      // final dot activates and the autoscroll `next >= count` wrap reaches slide 0.
       const count = countRef.current;
-      const idx = lastVisible === count - 1 && leading > 0 ? count - 1 : leading;
+
+      // FR8 per-slide impressions: fire the focused (leading) slide as it
+      // settles, plus the whole visible tail group at the physical end (those
+      // trailing peeked slides can never become leading). slidesToImpress encodes
+      // that rule; the bridge dedups by (unitId, index) so repeats are harmless.
+      const handler = actionHandlerRef.current;
+      const children = childrenRef.current;
+      for (const i of slidesToImpress(indices, count)) {
+        const child = children[i];
+        if (child) handler.fireSlideViewedEvent(child.id, i);
+      }
+
+      const idx = activeIndexFor(indices, count);
+      if (idx == null) return;
       activeIndexRef.current = idx;
-      setActiveIndex(idx);
+      // Only drive the dot/arrow STATE when chrome is shown; a chromeless gallery
+      // still fires impressions above but avoids a re-render on every scroll frame.
+      if (tracksViewabilityRef.current) setActiveIndex(idx);
     },
     [],
   );
+
+  // Reset per-slide impression dedup + active index when the gallery node
+  // identity changes (parity SDK-6497), so a swapped-in gallery re-impresses its
+  // slides and restarts at its initial page. Guarded so it does not run on the
+  // first mount (nothing to reset yet).
+  const prevNodeIdRef = useRef(node.id);
+  useEffect(() => {
+    if (prevNodeIdRef.current === node.id) return;
+    prevNodeIdRef.current = node.id;
+    actionHandlerRef.current.resetSlideImpressions();
+    activeIndexRef.current = initialPage;
+    setActiveIndex(initialPage);
+  }, [node.id, initialPage]);
+
+  // On unmount, drop this unit's per-slide impressions so a later remount
+  // (scrolled back in / navigated back to) re-impresses the slides.
+  useEffect(() => {
+    const handler = actionHandlerRef;
+    return () => {
+      handler.current.resetSlideImpressions();
+    };
+  }, []);
 
   // Item renderer
   const renderItem = useCallback(
@@ -489,10 +560,17 @@ export const GalleryContainer = React.memo(function GalleryContainer({
             : { paddingStart: contentPaddingStart, paddingEnd: contentPaddingEnd }
           : undefined
       }
-      onViewableItemsChanged={tracksViewability ? onViewableItemsChanged : undefined}
+      // Always attached: per-slide impressions (FR8) need viewability even when
+      // no dots/arrows are shown. The callback keeps a stable identity (see above).
+      onViewableItemsChanged={onViewableItemsChanged}
       viewabilityConfig={VIEWABILITY_CONFIG}
       initialScrollIndex={initialPage > 0 ? initialPage : undefined}
       getItemLayout={getItemLayout}
+      // free_flow has no getItemLayout (slides have individual widths), so a
+      // programmatic scrollToIndex to an unmeasured slide can fail. Estimate an
+      // offset, then retry once layout has caught up, so arrows / autoscroll /
+      // initialPage never throw or no-op on free_flow.
+      onScrollToIndexFailed={onScrollToIndexFailed}
       // Multi-column grid, vertical only (FlatList numColumns needs vertical scroll)
       numColumns={!isVertical || mode !== 'free_flow_grid' ? undefined : columns > 1 ? columns : undefined}
     />

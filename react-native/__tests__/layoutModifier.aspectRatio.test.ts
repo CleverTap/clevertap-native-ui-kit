@@ -72,4 +72,24 @@ describe('resolveLayoutStyle — aspectRatio honors width% and derives height (p
     expect(s.height).toBe('30%');
     expect(s.aspectRatio).toBeUndefined();
   });
+
+  // R9: a fixed driving width with aspectRatio emits the CONCRETE value (not
+  // '100%'), so Yoga derives height = 200 / 2 = 100 -> a 200x100 box.
+  it('R9 — {width:200dp, aspectRatio:2}: concrete width 200, aspectRatio 2 (height derived 100)', () => {
+    const s = resolveLayoutStyle({ width: px(200), aspectRatio: 2 }, 800);
+    expect(s.width).toBe(200);
+    expect(s.aspectRatio).toBe(2);
+    expect(s.height).toBeUndefined(); // Yoga derives 200/2 = 100
+    // Explicit width must not be squeezed by siblings in a row.
+    expect(s.flexShrink).toBe(0);
+  });
+
+  // R10: a percent driving width in a HorizontalContainer child emits `${value}%`
+  // (not a hard-coded '100%'), so a 40% slide stays 40% of its row.
+  it('R10 — {width:40%, aspectRatio:1.5}: emits "40%" (not "100%")', () => {
+    const s = resolveLayoutStyle({ width: pct(40), aspectRatio: 1.5 }, 800);
+    expect(s.width).toBe('40%');
+    expect(s.aspectRatio).toBe(1.5);
+    expect(s.height).toBeUndefined();
+  });
 });

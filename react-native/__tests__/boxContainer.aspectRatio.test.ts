@@ -57,4 +57,20 @@ describe('resolveBoxDimensionsPx — aspectRatio honors width% and derives heigh
     expect(r.width).toBeCloseTo(800); // 80% of 1000
     expect(r.height).toBeCloseTo(480); // 60% of 800
   });
+
+  // R9 (pixel path): fixed driving width + aspectRatio -> concrete 200x100,
+  // independent of the root size. The plan's named example.
+  it('R9 — {width:200dp, aspectRatio:2}: 200 x 100 regardless of root', () => {
+    const r = resolveBoxDimensionsPx({ width: dp(200), aspectRatio: 2 }, ROOT_W, ROOT_H);
+    expect(r.width).toBe(200);
+    expect(r.height).toBeCloseTo(100);
+  });
+
+  // R10 (pixel path): percent driving width resolves against the parent, height
+  // derived from the ratio.
+  it('R10 — {width:40%, aspectRatio:1.5}: 40% of parent width, height derived', () => {
+    const r = resolveBoxDimensionsPx({ width: pct(40), aspectRatio: 1.5 }, ROOT_W, ROOT_H);
+    expect(r.width).toBeCloseTo(400); // 40% of 1000
+    expect(r.height).toBeCloseTo(400 / 1.5);
+  });
 });
