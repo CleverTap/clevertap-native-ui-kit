@@ -1,0 +1,63 @@
+name: Build Android Native (QA)
+
+# Builds the native Android (Jetpack Compose) sample into a standalone, installable
+# QA APK. We build the **debug** variant: a native app has no Metro/JS bundle, so
+# the debug APK is fully self-contained and debug-keystore signed (installable with
+# no extra signing). The `release` buildType has no signingConfig, so it would be
+# unsigned — hence debug for QA.
+#
+# NOTE: android-sample ships CleverTap credentials as PLACEHOLDERS in its
+# AndroidManifest, so this build renders the bundled demo screens but is NOT wired
+# to a live CleverTap account. Live-campaign / event-flow QA needs the staging
+# creds injected (see the repo's CI notes) — kept out of this workflow on purpose.
+#
+# Trigger on demand from the Actions tab, or automatically on a push to
+# chore/ci-build-apps-qa for the initial build.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [chore/ci-build-apps-qa]
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # android-sample is its own Gradle build that pulls the SDK in via
+      # includeBuild("../android") (dependency substitution), so assembleDebug
+      # compiles the SDK from source too — fully self-contained.
+
+      # The sample applies the Google Services plugin for its push demo; the real
+      # google-services.json is gitignored. Native Display QA doesn't need FCM, so
+      # write a syntactically-valid stub (matching the sample's applicationId) to
+      # satisfy the plugin at build time.
+      - name: Stub google-services.json (CI only — no real FCM)
+        working-directory: android-sample/app
+        run: |
+          echo '{"project_info":{"project_number":"000000000000","project_id":"nd-qa-stub","storage_bucket":"nd-qa-stub.appspot.com"},"client":[{"client_info":{"mobilesdk_app_id":"1:000000000000:android:0000000000000000","android_client_info":{"package_name":"com.clevertap.android.nativeui.sample"}},"oauth_client":[],"api_key":[{"current_key":"AIzaSyStubKeyForCIBuildsOnly0000000000000"}],"services":{"appinvite_service":{"other_platform_oauth_client":[]}}}],"configuration_version":"1"}' > google-services.json
+
+      - name: Assemble debug APK (standalone, debug-signed)
+        working-directory: android-sample
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Stage APK with a friendly name
+        working-directory: android-sample/app/build/outputs/apk/debug
+        run: |
+          ls -la
+          cp app-debug.apk "clevertap-nd-android-native.apk" || cp *.apk "clevertap-nd-android-native.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-native-apk
+          path: android-sample/app/build/outputs/apk/debug/clevertap-nd-android-native.apk
+          if-no-files-found: error
+          retention-days: 14

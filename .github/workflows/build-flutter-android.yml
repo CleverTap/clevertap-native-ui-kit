@@ -1,0 +1,53 @@
+name: Build Flutter Android (QA)
+
+# Builds the Flutter sample into a standalone, installable Android QA APK.
+# flutter-sample's release buildType is signed with the debug keystore (per the
+# Flutter template), so `flutter build apk --release` produces an installable APK
+# with no extra signing. Staging CleverTap creds are already committed in the
+# sample's AndroidManifest, so this build IS wired to the staging account — no
+# secrets needed. The SDK + add-ons are consumed via pub path deps, so the build
+# is self-contained.
+#
+# Trigger on demand from the Actions tab, or automatically on a push to
+# chore/ci-build-apps-qa for the initial build.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [chore/ci-build-apps-qa]
+
+jobs:
+  flutter-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: flutter pub get
+        working-directory: flutter-sample
+        run: flutter pub get
+
+      - name: Build release APK (standalone, debug-signed)
+        working-directory: flutter-sample
+        run: flutter build apk --release
+
+      - name: Stage APK with a friendly name
+        working-directory: flutter-sample/build/app/outputs/flutter-apk
+        run: |
+          ls -la
+          cp app-release.apk "clevertap-nd-flutter-android.apk" || cp *.apk "clevertap-nd-flutter-android.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-android-apk
+          path: flutter-sample/build/app/outputs/flutter-apk/clevertap-nd-flutter-android.apk
+          if-no-files-found: error
+          retention-days: 14

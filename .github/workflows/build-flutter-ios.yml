@@ -1,0 +1,54 @@
+name: Build Flutter iOS (QA)
+
+# Builds the Flutter sample into a standalone iOS Simulator app. A simulator build
+# needs no code signing (--no-codesign), so no Apple certificates/profiles are
+# required. The SDK + add-ons are consumed via pub path deps; Flutter runs
+# `pod install` automatically.
+#
+# NOTE: flutter-sample's iOS Runner/Info.plist does NOT contain CleverTap creds —
+# they are injected locally only and must never be committed. So this build renders
+# the bundled demo screens but is NOT wired to a live CleverTap account. To make a
+# live-account build, inject the staging triple from GitHub Actions *secrets* at
+# build time (never commit them) — kept out of this workflow on purpose.
+#
+# A device build (.ipa) would need an Apple signing cert + provisioning profile
+# (repo secrets) and is intentionally not produced here.
+#
+# Trigger on demand from the Actions tab, or automatically on a push to
+# chore/ci-build-apps-qa for the initial build.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [chore/ci-build-apps-qa]
+
+jobs:
+  flutter-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: flutter pub get
+        working-directory: flutter-sample
+        run: flutter pub get
+
+      - name: Build simulator app (Release, unsigned)
+        working-directory: flutter-sample
+        run: flutter build ios --simulator --no-codesign
+
+      - name: Zip the simulator .app
+        working-directory: flutter-sample/build/ios/iphonesimulator
+        run: |
+          ls -la
+          zip -qr "clevertap-nd-flutter-ios-simulator.zip" "Runner.app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-ios-simulator
+          path: flutter-sample/build/ios/iphonesimulator/clevertap-nd-flutter-ios-simulator.zip
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,65 @@
+name: Build iOS Native (QA)
+
+# Builds the native iOS (SwiftUI) sample into a standalone iOS Simulator app.
+# A simulator build needs no code signing (CODE_SIGNING_ALLOWED=NO), so no Apple
+# certificates/profiles are required. The sample uses Swift Package Manager (no
+# CocoaPods) and references the local SDK via path, so the build is self-contained
+# apart from fetching the public CleverTap iOS SDK package.
+#
+# We build by -target (the app's scheme is not shared in the project), which is
+# deterministic on CI and avoids editing the project file.
+#
+# NOTE: ios-sample ships CleverTap credentials as PLACEHOLDERS in Info.plist, so
+# this build renders the bundled demo screens but is NOT wired to a live CleverTap
+# account. Live-campaign / event-flow QA needs the staging creds injected — kept
+# out of this workflow on purpose.
+#
+# A device build (.ipa) would need an Apple signing cert + provisioning profile
+# (repo secrets) and is intentionally not produced here.
+#
+# Trigger on demand from the Actions tab, or automatically on a push to
+# chore/ci-build-apps-qa for the initial build.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [chore/ci-build-apps-qa]
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve Swift package dependencies
+        working-directory: ios-sample
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project NativeDisplaySample.xcodeproj \
+            -clonedSourcePackagesDirPath build/SourcePackages
+
+      - name: Build simulator app (Debug, unsigned)
+        working-directory: ios-sample
+        run: |
+          xcodebuild \
+            -project NativeDisplaySample.xcodeproj \
+            -target NativeDisplaySample \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -derivedDataPath build \
+            -clonedSourcePackagesDirPath build/SourcePackages \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Zip the simulator .app
+        working-directory: ios-sample/build/Build/Products/Debug-iphonesimulator
+        run: |
+          ls -la
+          zip -qr "clevertap-nd-ios-native-simulator.zip" "NativeDisplaySample.app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-native-simulator
+          path: ios-sample/build/Build/Products/Debug-iphonesimulator/clevertap-nd-ios-native-simulator.zip
+          if-no-files-found: error
+          retention-days: 14
