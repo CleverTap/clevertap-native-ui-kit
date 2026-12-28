@@ -517,7 +517,7 @@ function LayeredBg({
         <BackgroundRenderer
           key={i}
           background={layer}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         >
           {null}
         </BackgroundRenderer>
