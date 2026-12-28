@@ -51,6 +51,15 @@ jobs:
         working-directory: react-native/${{ env.EXAMPLE }}
         run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
 
+      # The sample applies the Firebase (Google Services) plugin for its push
+      # demo; the real google-services.json is gitignored. Native Display QA
+      # doesn't need FCM, so write a syntactically-valid stub (covers both example
+      # app ids) just to satisfy the plugin at build time.
+      - name: Stub google-services.json (CI only — no real FCM)
+        working-directory: react-native/${{ env.EXAMPLE }}/android/app
+        run: |
+          echo '{"project_info":{"project_number":"000000000000","project_id":"nd-qa-stub","storage_bucket":"nd-qa-stub.appspot.com"},"client":[{"client_info":{"mobilesdk_app_id":"1:000000000000:android:0000000000000000","android_client_info":{"package_name":"com.nd076"}},"oauth_client":[],"api_key":[{"current_key":"AIzaSyStubKeyForCIBuildsOnly0000000000000"}],"services":{"appinvite_service":{"other_platform_oauth_client":[]}}},{"client_info":{"mobilesdk_app_id":"1:000000000000:android:1111111111111111","android_client_info":{"package_name":"com.ndexample"}},"oauth_client":[],"api_key":[{"current_key":"AIzaSyStubKeyForCIBuildsOnly1111111111111"}],"services":{"appinvite_service":{"other_platform_oauth_client":[]}}}],"configuration_version":"1"}' > google-services.json
+
       - name: Assemble release APK (bundled + debug-signed)
         working-directory: react-native/${{ env.EXAMPLE }}/android
         run: |

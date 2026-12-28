@@ -51,15 +51,11 @@ jobs:
         working-directory: react-native/${{ env.EXAMPLE }}
         run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
 
+      # Use the runner's preinstalled CocoaPods directly (the sample's Gemfile
+      # pins an old bundler that can't locate the Gemfile from ios/ on CI).
       - name: CocoaPods install
-        working-directory: react-native/${{ env.EXAMPLE }}
-        run: |
-          if [ -f Gemfile ]; then
-            bundle install
-            ( cd ios && bundle exec pod install )
-          else
-            ( cd ios && pod install )
-          fi
+        working-directory: react-native/${{ env.EXAMPLE }}/ios
+        run: pod install --repo-update
 
       - name: Build simulator app (Release, bundled, unsigned)
         working-directory: react-native/${{ env.EXAMPLE }}/ios
