@@ -17,7 +17,7 @@ on:
         options:
           - example-rn076
           - example
-        default: example-rn076
+        default: example
   push:
     branches: [chore/ci-build-apps-qa]
 
@@ -25,7 +25,7 @@ jobs:
   android:
     runs-on: ubuntu-latest
     env:
-      EXAMPLE: ${{ github.event.inputs.example || 'example-rn076' }}
+      EXAMPLE: ${{ github.event.inputs.example || 'example' }}
     steps:
       - uses: actions/checkout@v4
 
