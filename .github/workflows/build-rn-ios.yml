@@ -1,0 +1,87 @@
+name: Build RN iOS (QA)
+
+# Builds the React Native example app into a standalone iOS Simulator app
+# (Release config = JS bundle embedded, so it runs without a Metro dev server;
+# simulator build needs no code signing). Zipped .app is uploaded as an artifact
+# that QA drags onto a booted simulator. Staging CleverTap creds are already in
+# the sample's Info.plist, so no secrets are needed.
+#
+# Trigger on demand from the Actions tab (pick which example), or automatically
+# on a push to the chore/ci-build-apps-qa branch for the initial build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      example:
+        description: Which RN example app to build
+        type: choice
+        options:
+          - example-rn076
+          - example
+        default: example-rn076
+  push:
+    branches: [chore/ci-build-apps-qa]
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    env:
+      EXAMPLE: ${{ github.event.inputs.example || 'example-rn076' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # Scheme / workspace name differs per example app.
+      - name: Resolve iOS scheme
+        run: |
+          if [ "$EXAMPLE" = "example" ]; then echo "SCHEME=NDExample" >> "$GITHUB_ENV"; else echo "SCHEME=ND076" >> "$GITHUB_ENV"; fi
+
+      # SDK is consumed via `file:..` (package main = dist/index.js) — build it
+      # first from the committed lockfile for a deterministic, type-clean build.
+      - name: Build the Native Display RN SDK (dist/)
+        working-directory: react-native
+        run: |
+          npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+          npm run build
+
+      - name: Install example JS deps
+        working-directory: react-native/${{ env.EXAMPLE }}
+        run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+
+      - name: CocoaPods install
+        working-directory: react-native/${{ env.EXAMPLE }}
+        run: |
+          if [ -f Gemfile ]; then
+            bundle install
+            ( cd ios && bundle exec pod install )
+          else
+            ( cd ios && pod install )
+          fi
+
+      - name: Build simulator app (Release, bundled, unsigned)
+        working-directory: react-native/${{ env.EXAMPLE }}/ios
+        run: |
+          xcodebuild \
+            -workspace "${SCHEME}.xcworkspace" \
+            -scheme "${SCHEME}" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Zip the simulator .app
+        working-directory: react-native/${{ env.EXAMPLE }}/ios/build/Build/Products/Release-iphonesimulator
+        run: |
+          ls -la
+          zip -qr "clevertap-nd-rn-${EXAMPLE}-ios-simulator.zip" "${SCHEME}.app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rn-ios-simulator-${{ env.EXAMPLE }}
+          path: react-native/${{ env.EXAMPLE }}/ios/build/Build/Products/Release-iphonesimulator/clevertap-nd-rn-*-ios-simulator.zip
+          if-no-files-found: error
+          retention-days: 14
