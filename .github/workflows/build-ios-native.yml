@@ -6,8 +6,8 @@ name: Build iOS Native (QA)
 # CocoaPods) and references the local SDK via path, so the build is self-contained
 # apart from fetching the public CleverTap iOS SDK package.
 #
-# We build by -target (the app's scheme is not shared in the project), which is
-# deterministic on CI and avoids editing the project file.
+# We build by -scheme (a shared scheme is committed in the project), which xcodebuild
+# requires when -derivedDataPath is used.
 #
 # ios-sample ships CleverTap credentials as PLACEHOLDERS in Info.plist. This
 # workflow injects the staging triple from repo secrets at build time (working copy
@@ -55,7 +55,7 @@ jobs:
         run: |
           xcodebuild \
             -project NativeDisplaySample.xcodeproj \
-            -target NativeDisplaySample \
+            -scheme NativeDisplaySample \
             -configuration Debug \
             -sdk iphonesimulator \
             -derivedDataPath build \

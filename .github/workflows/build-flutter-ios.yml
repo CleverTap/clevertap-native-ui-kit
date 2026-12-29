@@ -27,8 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Pin to a Flutter that uses CocoaPods (not the newer SPM default, which
+      # collides with the sample's Podfile — "Multiple commands produce ...framework").
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.27.4'
           channel: stable
 
       - name: flutter pub get
