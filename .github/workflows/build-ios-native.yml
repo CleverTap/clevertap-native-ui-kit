@@ -9,10 +9,9 @@ name: Build iOS Native (QA)
 # We build by -target (the app's scheme is not shared in the project), which is
 # deterministic on CI and avoids editing the project file.
 #
-# NOTE: ios-sample ships CleverTap credentials as PLACEHOLDERS in Info.plist, so
-# this build renders the bundled demo screens but is NOT wired to a live CleverTap
-# account. Live-campaign / event-flow QA needs the staging creds injected — kept
-# out of this workflow on purpose.
+# ios-sample ships CleverTap credentials as PLACEHOLDERS in Info.plist. This
+# workflow injects the staging triple from repo secrets at build time (working copy
+# only — never committed), so the QA app is wired to the staging account.
 #
 # A device build (.ipa) would need an Apple signing cert + provisioning profile
 # (repo secrets) and is intentionally not produced here.
@@ -37,6 +36,19 @@ jobs:
           xcodebuild -resolvePackageDependencies \
             -project NativeDisplaySample.xcodeproj \
             -clonedSourcePackagesDirPath build/SourcePackages
+
+      # Replace the committed placeholders with the staging creds from secrets.
+      # Working copy only — nothing is committed. GitHub masks secret values in logs.
+      - name: Inject CleverTap staging creds
+        working-directory: ios-sample/NativeDisplaySample
+        env:
+          CT_ID: ${{ secrets.CLEVERTAP_ACCOUNT_ID }}
+          CT_TOKEN: ${{ secrets.CLEVERTAP_TOKEN }}
+          CT_REGION: ${{ secrets.CLEVERTAP_REGION }}
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :CleverTapAccountID ${CT_ID}" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CleverTapToken ${CT_TOKEN}" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CleverTapRegion ${CT_REGION}" Info.plist
 
       - name: Build simulator app (Debug, unsigned)
         working-directory: ios-sample

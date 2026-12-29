@@ -6,10 +6,9 @@ name: Build Android Native (QA)
 # no extra signing). The `release` buildType has no signingConfig, so it would be
 # unsigned — hence debug for QA.
 #
-# NOTE: android-sample ships CleverTap credentials as PLACEHOLDERS in its
-# AndroidManifest, so this build renders the bundled demo screens but is NOT wired
-# to a live CleverTap account. Live-campaign / event-flow QA needs the staging
-# creds injected (see the repo's CI notes) — kept out of this workflow on purpose.
+# android-sample ships CleverTap credentials as PLACEHOLDERS in its AndroidManifest.
+# This workflow injects the staging triple from repo secrets at build time (working
+# copy only — never committed), so the QA APK is wired to the staging account.
 #
 # Trigger on demand from the Actions tab, or automatically on a push to
 # chore/ci-build-apps-qa for the initial build.
@@ -42,6 +41,17 @@ jobs:
         working-directory: android-sample/app
         run: |
           echo '{"project_info":{"project_number":"000000000000","project_id":"nd-qa-stub","storage_bucket":"nd-qa-stub.appspot.com"},"client":[{"client_info":{"mobilesdk_app_id":"1:000000000000:android:0000000000000000","android_client_info":{"package_name":"com.clevertap.android.nativeui.sample"}},"oauth_client":[],"api_key":[{"current_key":"AIzaSyStubKeyForCIBuildsOnly0000000000000"}],"services":{"appinvite_service":{"other_platform_oauth_client":[]}}}],"configuration_version":"1"}' > google-services.json
+
+      # Replace the committed placeholders with the staging creds from secrets.
+      # Working copy only — nothing is committed. GitHub masks secret values in logs.
+      - name: Inject CleverTap staging creds
+        working-directory: android-sample/app/src/main
+        env:
+          CT_ID: ${{ secrets.CLEVERTAP_ACCOUNT_ID }}
+          CT_TOKEN: ${{ secrets.CLEVERTAP_TOKEN }}
+          CT_REGION: ${{ secrets.CLEVERTAP_REGION }}
+        run: |
+          sed -i "s|YOUR_CLEVERTAP_ACCOUNT_ID|${CT_ID}|; s|YOUR_CLEVERTAP_TOKEN|${CT_TOKEN}|; s|YOUR_CLEVERTAP_REGION|${CT_REGION}|" AndroidManifest.xml
 
       - name: Assemble debug APK (standalone, debug-signed)
         working-directory: android-sample

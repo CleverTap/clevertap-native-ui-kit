@@ -5,11 +5,10 @@ name: Build Flutter iOS (QA)
 # required. The SDK + add-ons are consumed via pub path deps; Flutter runs
 # `pod install` automatically.
 #
-# NOTE: flutter-sample's iOS Runner/Info.plist does NOT contain CleverTap creds —
-# they are injected locally only and must never be committed. So this build renders
-# the bundled demo screens but is NOT wired to a live CleverTap account. To make a
-# live-account build, inject the staging triple from GitHub Actions *secrets* at
-# build time (never commit them) — kept out of this workflow on purpose.
+# flutter-sample's iOS Runner/Info.plist intentionally contains NO CleverTap creds —
+# they must never be committed. This workflow ADDS the staging triple from repo
+# secrets at build time (working copy only — never committed), so the QA app is
+# wired to the staging account.
 #
 # A device build (.ipa) would need an Apple signing cert + provisioning profile
 # (repo secrets) and is intentionally not produced here.
@@ -35,6 +34,20 @@ jobs:
       - name: flutter pub get
         working-directory: flutter-sample
         run: flutter pub get
+
+      # The committed Info.plist has NO CleverTap keys (must never be committed), so
+      # ADD them from secrets at build time. Working copy only — nothing is committed.
+      # clevertap_plugin reads these keys from Info.plist on iOS.
+      - name: Inject CleverTap staging creds
+        working-directory: flutter-sample/ios/Runner
+        env:
+          CT_ID: ${{ secrets.CLEVERTAP_ACCOUNT_ID }}
+          CT_TOKEN: ${{ secrets.CLEVERTAP_TOKEN }}
+          CT_REGION: ${{ secrets.CLEVERTAP_REGION }}
+        run: |
+          /usr/libexec/PlistBuddy -c "Add :CleverTapAccountID string ${CT_ID}" Info.plist || /usr/libexec/PlistBuddy -c "Set :CleverTapAccountID ${CT_ID}" Info.plist
+          /usr/libexec/PlistBuddy -c "Add :CleverTapToken string ${CT_TOKEN}" Info.plist || /usr/libexec/PlistBuddy -c "Set :CleverTapToken ${CT_TOKEN}" Info.plist
+          /usr/libexec/PlistBuddy -c "Add :CleverTapRegion string ${CT_REGION}" Info.plist || /usr/libexec/PlistBuddy -c "Set :CleverTapRegion ${CT_REGION}" Info.plist
 
       - name: Build simulator app (Release, unsigned)
         working-directory: flutter-sample
