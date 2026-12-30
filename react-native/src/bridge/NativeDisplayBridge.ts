@@ -1,10 +1,8 @@
-import { NativeModules } from 'react-native';
 import { NativeDisplayUnit } from './NativeDisplayUnit';
 import { NativeDisplayConfigParser } from './NativeDisplayConfigParser';
 import { NativeDisplayUnitCache } from './NativeDisplayUnitCache';
 import { deferToIdleAsync } from '../utils/threading';
 import { sanitizeExtras, slideViewedExtras } from '../handler/ActionAttributionExtras';
-import { CODE as ND_LIB_VERSION_CODE, LIBRARY_NAME } from '../NativeDisplaySdkVersion';
 import { NDLogger, NDLogLevel } from '../internal/NDLogger';
 
 export interface NativeDisplayBridgeListener {
@@ -28,53 +26,6 @@ const _viewedUnits = new Set<string>();
  * gallery's own identity-change reset).
  */
 const _viewedSlides = new Set<string>();
-
-/**
- * The CleverTap native module we last tagged with setLibrary(). We keep it
- * so re-running bind() on the same instance (e.g. Fast Refresh) doesn't
- * tag it again. A new instance gets tagged fresh.
- */
-let _taggedCleverTapNativeModule: unknown = null;
-
-/**
- * Tell the CleverTap Core SDK that events come from "Native Display" (with
- * our version) so analytics get attributed to us.
- *
- * We call setLibrary() straight on NativeModules.CleverTapReact because the
- * public CleverTap JS object doesn't expose it - only the native module
- * does. The module name has been stable since v1.x. If anything is missing
- * or fails, the try/catch just warns and clicks still work, only without
- * our identity tag.
- */
-function _tagNativeDisplayLibrary(): void {
-  try {
-    const modules = NativeModules as Record<string, unknown> | null | undefined;
-    const ctRaw = modules?.['CleverTapReact'];
-    if (!ctRaw || typeof ctRaw !== 'object') return;
-    if (_taggedCleverTapNativeModule === ctRaw) return;
-    const ctMod = ctRaw as Record<string, unknown>;
-    if (typeof ctMod['setLibrary'] !== 'function') {
-      NDLogger.w(
-        'NativeDisplayBridge',
-        'Cannot tag Core SDK with "Native Display": ' +
-        'NativeModules.CleverTapReact.setLibrary not found. ' +
-        'Update `@clevertap/clevertap-react-native` to enable wrapper SDK attribution.',
-      );
-      return;
-    }
-    (ctMod['setLibrary'] as (name: string, version: number) => void)(
-      LIBRARY_NAME,
-      ND_LIB_VERSION_CODE,
-    );
-    _taggedCleverTapNativeModule = ctRaw;
-    NDLogger.d(
-      'NativeDisplayBridge',
-      `Tagged Core SDK as "${LIBRARY_NAME}" version ${ND_LIB_VERSION_CODE}`,
-    );
-  } catch (e) {
-    NDLogger.w('NativeDisplayBridge', 'setLibrary tagging failed:', e);
-  }
-}
 
 /**
  * Copy the Core SDK's debug level so our logs follow the same setting the
@@ -159,8 +110,13 @@ export class NativeDisplayBridge {
 
     this._cleverTap = ct;
 
-    // Tag Core SDK events as "Native Display" for attribution.
-    _tagNativeDisplayLibrary();
+    // ND attribution is carried per-event via the `nd_`-namespaced properties
+    // (nd_lib_v_name / nd_lib_v_code) added in ActionAttributionExtras.sanitizeExtras.
+    // We deliberately do NOT call setLibrary()/setCustomSdkVersion here: in a wrapper
+    // integration the host (clevertap-react-native) owns the single `lib` / custom-SDK
+    // slot and re-stamps `lib` to "React-Native" on every instance init, so an override
+    // cannot win on Android and only leaks into `lib` on iOS. The per-event nd_ fields
+    // are the composable, cross-platform attribution (matching native ND + Flutter).
 
     // Follow the host's debug level unless the client set our own.
     _syncLogLevelFromCoreSdk(ct);
