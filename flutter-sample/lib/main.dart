@@ -15,6 +15,15 @@ const _automation = bool.fromEnvironment('ND_AUTOMATION');
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Standard clevertap_plugin setup (per the official example app): create the
+  // plugin instance once at startup. Its constructor registers the Flutter
+  // library/version with the Core SDK (`lib`=Flutter / version), so every event
+  // is tagged with the wrapper SDK. Android auto-registers this natively on
+  // plugin attach, but on iOS it ONLY happens when the instance is created here —
+  // without it, iOS events omit the `lib` fields. Also used to attach any
+  // CleverTap handlers a host needs.
+  CleverTapPlugin();
+
   // Enable CleverTap Core SDK verbose logging from the Flutter side (3 = VERBOSE
   // on Android / iOS). The Android SampleApplication also sets this natively
   // before Dart runs; this makes the intent explicit and Dart-controllable.

@@ -46,6 +46,13 @@ abstract final class ActionAttributionExtras {
   static const String _keyNdLibVersionName = 'nd_lib_v_name';
   static const String _keyNdLibVersionCode = 'nd_lib_v_code';
 
+  // Per-slide impression attribution (FR8). Mirrors the element-clicked path,
+  // which attributes a tapped element via `wzrk_element_id` in additionalProperties.
+  // `wzrk_index` carries the 0-based settled slide index so reporting can count
+  // per-slide impressions off `Notification Viewed`.
+  static const String _keyWzrkElementId = 'wzrk_element_id';
+  static const String _keyWzrkIndex = 'wzrk_index';
+
   /// Flatten [action] into a raw extras map. Returns an empty map for null.
   static Map<String, Object?> from(NDAction? action) {
     final out = <String, Object?>{};
@@ -123,5 +130,29 @@ abstract final class ActionAttributionExtras {
   static Map<String, Object> versionStamp() => {
         _keyNdLibVersionName: NDSdkVersion.name,
         _keyNdLibVersionCode: NDSdkVersion.code,
+      };
+
+  /// Build the per-slide `Notification Viewed` (FR8) attribution payload. A
+  /// per-slide VIEW carries ONLY the slide's identity:
+  /// - `wzrk_element_id` — the settled slide's node id
+  /// - `wzrk_index` — the settled 0-based slide index, always an `int`
+  ///
+  /// It deliberately does NOT carry the slide's `onClick` ACTION metadata. An
+  /// action such as `open_url` belongs to a button/element inside the slide and
+  /// describes a CLICK — its `wzrk_*` fields (`wzrk_act`, `wzrk_data`, …) must ride
+  /// the `Notification Clicked` event when that element is tapped (the
+  /// element-clicked path via [from]), never a view. Spreading that metadata onto
+  /// the impression put click details and a BE-supplied string `wzrk_index` on
+  /// slide views (FL-2); a view is pure identity.
+  ///
+  /// The ND SDK version stamp (`nd_lib_v_name` / `nd_lib_v_code`) is NOT added here
+  /// — [sanitize] applies it on the way out, identical to the element-clicked path.
+  ///
+  /// - [elementId] the settled gallery child (slide) id → `wzrk_element_id`.
+  /// - [index] the settled 0-based slide index → `wzrk_index` (always `int`).
+  static Map<String, Object?> slideViewedExtras(String elementId, int index) =>
+      <String, Object?>{
+        _keyWzrkElementId: elementId,
+        _keyWzrkIndex: index,
       };
 }

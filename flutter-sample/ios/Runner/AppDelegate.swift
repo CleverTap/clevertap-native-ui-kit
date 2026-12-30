@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import CleverTapSDK
+import clevertap_plugin
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
@@ -16,6 +17,12 @@ import CleverTapSDK
     CleverTap.autoIntegrate()
 
     GeneratedPluginRegistrant.register(with: self)
+
+    // Documented clevertap_plugin iOS step (Integrate-iOS.md): hand the launch
+    // options to the plugin so it wires launch/push deeplink handling. Android
+    // does the equivalent automatically via ActivityLifecycleCallback.
+    CleverTapPlugin.sharedInstance()?.applicationDidLaunch(options: launchOptions)
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 }

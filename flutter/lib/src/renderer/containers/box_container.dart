@@ -4,6 +4,7 @@ import '../../models/enums.dart';
 import '../../models/native_display_node.dart';
 import '../../models/style.dart';
 import '../native_display_renderer.dart';
+import '../sizing_plan.dart';
 
 class BoxContainer extends StatelessWidget {
   final NativeDisplayContainer node;
@@ -76,14 +77,26 @@ class BoxContainer extends StatelessWidget {
           : offset.y;
     }
 
-    final hasAspectRatio = (layout?.aspectRatio ?? 0) > 0;
+    // When aspectRatio is active the driving dimension is resolved here and the
+    // other is derived by AspectRatio (in the renderer). The plan says which
+    // percent dimension to materialize: width-driven applies width% and skips
+    // height%; the rare height-driven inverse does the opposite.
+    final plan = resolveSizingPlan(layout);
     double? posWidth, posHeight;
     final w = layout?.width;
     final h = layout?.height;
-    if (w != null && w.special == null && w.unit == DimensionUnit.percent && parentWidth > 0) {
+    if (plan.applyWidth &&
+        w != null &&
+        w.special == null &&
+        w.unit == DimensionUnit.percent &&
+        parentWidth > 0) {
       posWidth = parentWidth * w.value / 100.0;
     }
-    if (!hasAspectRatio && h != null && h.special == null && h.unit == DimensionUnit.percent && parentHeight > 0) {
+    if (plan.applyHeight &&
+        h != null &&
+        h.special == null &&
+        h.unit == DimensionUnit.percent &&
+        parentHeight > 0) {
       posHeight = parentHeight * h.value / 100.0;
     }
 

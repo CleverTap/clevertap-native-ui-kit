@@ -214,4 +214,55 @@ void main() {
       expect(out.keys.toSet(), {'nd_lib_v_name', 'nd_lib_v_code'});
     });
   });
+
+  // slideViewedExtras (FR8 per-slide impression payload) — a per-slide VIEW carries
+  // ONLY the slide identity (wzrk_element_id + int wzrk_index). It never carries the
+  // slide's onClick action metadata: an action (e.g. open_url on a button inside the
+  // slide) rides the Notification Clicked event, NOT a view (FL-2). The version stamp
+  // is added later by sanitize (the bridge boundary), exactly like the clicked path.
+  group('ActionAttributionExtras.slideViewedExtras', () {
+    test('carries only wzrk_element_id and int wzrk_index', () {
+      final out = ActionAttributionExtras.slideViewedExtras('slide_2', 2);
+
+      expect(out['wzrk_element_id'], 'slide_2');
+      expect(out['wzrk_index'], 2);
+      expect(out['wzrk_index'], isA<int>());
+      // Version stamp is added later by sanitize — the helper emits only identity.
+      expect(out.keys.toSet(), {'wzrk_element_id', 'wzrk_index'});
+      expect(out.containsKey('nd_lib_v_name'), isFalse);
+      expect(out.containsKey('nd_lib_v_code'), isFalse);
+    });
+
+    test('wzrk_index is always an int (never a BE-supplied string)', () {
+      final out = ActionAttributionExtras.slideViewedExtras('hero', 0);
+
+      expect(out['wzrk_element_id'], isA<String>());
+      expect(out['wzrk_index'], isA<int>());
+      expect(out['wzrk_index'], 0);
+    });
+
+    test('a view never carries click-action mechanics (FL-2)', () {
+      // Even for a slide whose button has an open_url action, the VIEW payload is
+      // pure identity — the action's wzrk_act/wzrk_data ride the clicked event.
+      final out = ActionAttributionExtras.slideViewedExtras('promo_slide', 3);
+
+      expect(out.keys.toSet(), {'wzrk_element_id', 'wzrk_index'});
+      expect(out.containsKey('wzrk_act'), isFalse);
+      expect(out.containsKey('wzrk_data'), isFalse);
+      expect(out.containsKey('wzrk_c2a'), isFalse);
+      expect(out.keys.any((k) => k.startsWith('action_')), isFalse);
+    });
+
+    test('sanitized for the bridge gains the version stamp', () {
+      // Mirrors the host boundary: sanitize(slideViewedExtras(...)).
+      final payload = ActionAttributionExtras.sanitize(
+        ActionAttributionExtras.slideViewedExtras('slide_9', 9),
+      );
+      expect(payload['wzrk_element_id'], 'slide_9');
+      expect(payload['wzrk_index'], 9);
+      expect(payload['wzrk_index'], isA<int>());
+      expect(payload['nd_lib_v_name'], NDSdkVersion.name);
+      expect(payload['nd_lib_v_code'], NDSdkVersion.code);
+    });
+  });
 }

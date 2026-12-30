@@ -26,9 +26,16 @@ class NativeDisplayAttribution {
   void Function(String unitId, String elementId, Map<String, Object?> extras)?
       onClicked;
 
-  /// Clear both sinks. Used by `unbindCleverTap()` and tests.
+  /// Fallback for the per-slide "Notification Viewed" (FR8) —
+  /// `(unitId, elementId, index, extras)`.
+  void Function(
+          String unitId, String elementId, int index, Map<String, Object?> extras)?
+      onSlideViewed;
+
+  /// Clear all sinks. Used by `unbindCleverTap()` and tests.
   void clear() {
     onViewed = null;
     onClicked = null;
+    onSlideViewed = null;
   }
 }

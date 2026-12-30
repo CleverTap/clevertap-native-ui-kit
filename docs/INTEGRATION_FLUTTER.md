@@ -85,6 +85,27 @@ Two integration paths are supported:
 
 You can also run the Display SDK in standalone mode (no Core SDK, no `clevertap_plugin`) and feed JSON manually — see [Approach 2](#approach-2--custom-rendering).
 
+> **Follow the standard `clevertap_plugin` setup — don't rely on static calls alone.**
+> Per the official CleverTap Flutter integration, create the plugin instance once at
+> startup and complete the iOS `AppDelegate` wiring:
+> ```dart
+> // main() — standard clevertap_plugin setup (also registers the Flutter library
+> // tag with the Core SDK, so events carry `lib: Flutter` + the plugin version).
+> CleverTapPlugin();
+> ```
+> ```swift
+> // iOS AppDelegate didFinishLaunchingWithOptions:
+> CleverTap.autoIntegrate()
+> GeneratedPluginRegistrant.register(with: self)
+> CleverTapPlugin.sharedInstance()?.applicationDidLaunch(options: launchOptions)
+> ```
+> On **Android** the plugin auto-registers the library natively on attach, but on
+> **iOS** the `lib` / version tag is registered **only** when the Dart
+> `CleverTapPlugin()` instance is created. If you integrate ND through
+> `bindCleverTap()` + static calls only (no instance), iOS events will omit the
+> `lib` fields (they'll show just the native `SDK Version`). Creating the instance
+> is the documented fix — not a workaround.
+
 ---
 
 ## Approach 1 — Slot-based integration (recommended)
@@ -128,7 +149,7 @@ await manager.bindCleverTap();
 1. Registers the display-units handler (push) → routes units to slots.
 2. Pulls already-cached units so slots mounted at startup fill immediately.
 3. Wires slot-sync out to `CleverTapPlugin.recordEvent`.
-4. Installs the global attribution sink → `pushDisplayUnit*Event` (viewed / clicked / element-clicked).
+4. Installs the global attribution sink → `pushDisplayUnit*Event` (unit viewed / clicked / element-clicked, and **per-slide element-viewed** for gallery carousels). Per-slide impressions need CleverTap Core SDK Android 9.0.0+ / iOS 7.9.0+.
 
 **Step 3 — Drop a slot widget** anywhere in your tree with the slot ID configured on the dashboard. The manager routes the matching unit to it and it renders via `NativeDisplayView`. While no unit is present it shows your `loadingBuilder` placeholder (an empty box by default).
 
@@ -276,8 +297,9 @@ These feed CleverTap analytics. When you use `bindCleverTap()`, the SDK wires th
 |---------|-----------|---------|
 | `NativeDisplayNotificationViewed` | `void Function(String unitId)` | Fired once per impression. Forward to `CleverTapPlugin.pushDisplayUnitViewedEvent(unitId)`. |
 | `NativeDisplayNotificationClicked` | `void Function(String unitId, String elementId, Map<String, Object?> extras)` | Fired when an interactive element (BUTTON, or IMAGE with an onClick action) is tapped. Forward to `CleverTapPlugin.pushDisplayUnitElementClickedEvent(unitId, extras)` when `elementId` is non-empty, else `pushDisplayUnitClickedEvent(unitId)`. |
+| `NativeDisplayNotificationSlideViewed` | `void Function(String unitId, String elementId, int index, Map<String, Object?> extras)` | **Gallery carousels only.** Fired once per slide as it settles into view (per-slide impression, FR8). Forward to `CleverTapPlugin.pushDisplayUnitElementViewedEvent(unitId, extras)`; `extras` carry `wzrk_element_id` (slide id) and `wzrk_index` (0-based slide index). De-duplicated per slide per impression. **Requires CleverTap Core SDK Android 9.0.0+ / iOS 7.9.0+** — on older Core the plugin method is a no-op and only the unit-level `Notification Viewed` fires. |
 
-Both only fire when the view was given a non-empty `unitId`. The `extras` map is already flattened and sanitized ([`ActionAttributionExtras`]) — feed it straight to `clevertap_plugin`.
+All three only fire when the view was given a non-empty `unitId`. The `extras` map is already flattened and sanitized ([`ActionAttributionExtras`]) — feed it straight to `clevertap_plugin`.
 
 ### Interaction callbacks
 

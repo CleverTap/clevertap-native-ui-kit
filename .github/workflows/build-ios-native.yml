@@ -1,0 +1,77 @@
+name: Build iOS Native (QA)
+
+# Builds the native iOS (SwiftUI) sample into a standalone iOS Simulator app.
+# A simulator build needs no code signing (CODE_SIGNING_ALLOWED=NO), so no Apple
+# certificates/profiles are required. The sample uses Swift Package Manager (no
+# CocoaPods) and references the local SDK via path, so the build is self-contained
+# apart from fetching the public CleverTap iOS SDK package.
+#
+# We build by -scheme (a shared scheme is committed in the project), which xcodebuild
+# requires when -derivedDataPath is used.
+#
+# ios-sample ships CleverTap credentials as PLACEHOLDERS in Info.plist. This
+# workflow injects the staging triple from repo secrets at build time (working copy
+# only — never committed), so the QA app is wired to the staging account.
+#
+# A device build (.ipa) would need an Apple signing cert + provisioning profile
+# (repo secrets) and is intentionally not produced here.
+#
+# Trigger on demand from the Actions tab, or automatically on a push to
+# chore/ci-build-apps-qa for the initial build.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [chore/ci-build-apps-qa]
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve Swift package dependencies
+        working-directory: ios-sample
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project NativeDisplaySample.xcodeproj \
+            -clonedSourcePackagesDirPath build/SourcePackages
+
+      # Replace the committed placeholders with the staging creds from secrets.
+      # Working copy only — nothing is committed. GitHub masks secret values in logs.
+      - name: Inject CleverTap staging creds
+        working-directory: ios-sample/NativeDisplaySample
+        env:
+          CT_ID: ${{ secrets.CLEVERTAP_ACCOUNT_ID }}
+          CT_TOKEN: ${{ secrets.CLEVERTAP_TOKEN }}
+          CT_REGION: ${{ secrets.CLEVERTAP_REGION }}
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :CleverTapAccountID ${CT_ID}" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CleverTapToken ${CT_TOKEN}" Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CleverTapRegion ${CT_REGION}" Info.plist
+
+      - name: Build simulator app (Debug, unsigned)
+        working-directory: ios-sample
+        run: |
+          xcodebuild \
+            -project NativeDisplaySample.xcodeproj \
+            -scheme NativeDisplaySample \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -derivedDataPath build \
+            -clonedSourcePackagesDirPath build/SourcePackages \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Zip the simulator .app
+        working-directory: ios-sample/build/Build/Products/Debug-iphonesimulator
+        run: |
+          ls -la
+          zip -qr "clevertap-nd-ios-native-simulator.zip" "NativeDisplaySample.app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-native-simulator
+          path: ios-sample/build/Build/Products/Debug-iphonesimulator/clevertap-nd-ios-native-simulator.zip
+          if-no-files-found: error
+          retention-days: 14

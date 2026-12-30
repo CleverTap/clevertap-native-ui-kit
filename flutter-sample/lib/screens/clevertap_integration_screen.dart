@@ -346,6 +346,14 @@ class _CanvasContent extends StatelessWidget {
               CleverTapPlugin.pushDisplayUnitViewedEvent(id);
               onAction('VIEWED unit $id');
             },
+            // Per-slide impression (FR8) — gallery only; extras carry
+            // wzrk_element_id + wzrk_index for the settled slide. Forwarded to
+            // the Core element-viewed path (mirrors the element-clicked wiring).
+            onNotificationSlideViewed: (id, elementId, index, extras) {
+              CleverTapPlugin.pushDisplayUnitElementViewedEvent(
+                  id, Map<String, dynamic>.from(extras));
+              onAction('VIEWED slide $index ($elementId) on unit $id');
+            },
             // Element-level click attribution — extras already sanitized by the SDK.
             onNotificationClicked: (id, elementId, extras) {
               if (elementId.isNotEmpty) {
