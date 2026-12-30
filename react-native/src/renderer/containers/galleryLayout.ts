@@ -1,4 +1,4 @@
-import type { Layout } from '../../models/Layout';
+import type { Layout, Dimension } from '../../models/Layout';
 import type { GalleryConfig } from '../../models/GalleryConfig';
 import type { GalleryMode, SnapBehavior } from '../../models/enums';
 import { resolveBoxDimensionsPx } from './boxDimensions';
@@ -87,6 +87,28 @@ export function computeFlowSnapOffsets(
 export function effectiveItemsPerView(config: GalleryConfig | undefined): number {
   const v = config?.columns ?? config?.itemsPerView ?? 1;
   return v > 0 ? v : 1;
+}
+
+/**
+ * The main-axis extent a free_flow slide's own `percent` / `match_parent` size
+ * should resolve against (parity with native `slideMainAxisDp`, SDK-6499):
+ *  - `match_parent` or `percent >= 100` → the FULL carousel extent, so a hero /
+ *    edge-to-edge slide fills the viewport at rest with no spacing-sized strip.
+ *  - `percent < 100` → the carousel extent LESS one inter-item gap, so e.g. two
+ *    50% slides plus the gap between them fit the carousel exactly instead of
+ *    overflowing by `spacing` (the gap is added back by the ItemSeparator).
+ *  - anything else (dp/px/wrap/undeclared) → the gap-reserved extent; those
+ *    slides size themselves and don't consume this reference anyway.
+ */
+export function slideMainRef(
+  dim: Dimension | undefined,
+  carouselMain: number,
+  spacing: number,
+): number {
+  const fillsFull =
+    dim != null &&
+    (dim.special === 'match_parent' || (dim.unit === 'percent' && dim.value >= 100));
+  return fillsFull ? carouselMain : Math.max(0, carouselMain - spacing);
 }
 
 /** Grid item main-axis size: `(contentMain − spacing×(n−1)) / n` (guide §2.3). */

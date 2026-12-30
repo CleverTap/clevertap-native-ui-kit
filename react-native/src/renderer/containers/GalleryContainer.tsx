@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, FlatList, Pressable, Text } from 'react-native';
+import { View, FlatList, Pressable, Text, StyleSheet } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import type { NativeDisplayContainer } from '../../models/NativeDisplayNode';
 import type { Style } from '../../models/Style';
@@ -18,6 +18,7 @@ import {
   computeFlowSnapOffsets,
   effectiveItemsPerView,
   gridItemMainSize,
+  slideMainRef,
 } from './galleryLayout';
 import { BackgroundRenderer } from '../BackgroundRenderer';
 import { TappableContainer } from '../TappableContainer';
@@ -430,7 +431,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
         wrapStyle.width = itemWidth;
         if (mode !== 'free_flow' && itemHeight !== undefined) wrapStyle.height = itemHeight;
       }
-      return (
+      const content = (
         <View style={Object.keys(wrapStyle).length > 0 ? wrapStyle : undefined}>
           <RenderNode
             node={item}
@@ -439,8 +440,45 @@ export const GalleryContainer = React.memo(function GalleryContainer({
           />
         </View>
       );
+      // free_flow: each slide resolves its OWN percent / match_parent size against
+      // a per-slide reference so a 100% (or match_parent) slide fills the carousel
+      // edge-to-edge with no spacing strip (SDK-6499), while a <100% slide still
+      // reserves one inter-item gap. Main axis = width (horizontal) / height
+      // (vertical); the cross axis keeps the gap-reserved carousel extent.
+      if (mode === 'free_flow') {
+        return (
+          <ParentSizeProvider
+            value={{
+              width: isVertical
+                ? flowRefWidth
+                : slideMainRef(item.layout?.width, carousel.width, spacing),
+              height: isVertical
+                ? slideMainRef(item.layout?.height, carousel.height, spacing)
+                : flowRefHeight,
+              heightBounded: carousel.heightBounded,
+            }}
+          >
+            {content}
+          </ParentSizeProvider>
+        );
+      }
+      return content;
     },
-    [isVertical, mode, itemWidth, itemHeight, resolvedStyles, actionHandler, RenderNode],
+    [
+      isVertical,
+      mode,
+      itemWidth,
+      itemHeight,
+      resolvedStyles,
+      actionHandler,
+      RenderNode,
+      flowRefWidth,
+      flowRefHeight,
+      carousel.width,
+      carousel.height,
+      carousel.heightBounded,
+      spacing,
+    ],
   );
 
   // Separator between items
@@ -576,25 +614,12 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     />
   );
 
-  // free_flow slides size themselves against the carousel content box, which we
-  // provide here so a per-slide % width resolves against the carousel (not the
-  // app root) and never collapses (guide §6). The other modes force the slide
-  // size via the item wrapper, so they intentionally do NOT get this context —
-  // keeping snapping unchanged.
-  const carouselList =
-    mode === 'free_flow' ? (
-      <ParentSizeProvider
-        value={{
-          width: flowRefWidth,
-          height: flowRefHeight,
-          heightBounded: carousel.heightBounded,
-        }}
-      >
-        {flatList}
-      </ParentSizeProvider>
-    ) : (
-      flatList
-    );
+  // free_flow slides size themselves against the carousel content box. That box
+  // is provided per-slide in renderItem (so a 100% / match_parent slide fills the
+  // carousel edge-to-edge while a <100% slide reserves one gap — SDK-6499), so
+  // there is no list-level ParentSizeProvider here. The other modes force the
+  // slide size via the item wrapper, keeping snapping unchanged.
+  const carouselList = flatList;
 
   return (
     <TappableContainer
@@ -605,10 +630,13 @@ export const GalleryContainer = React.memo(function GalleryContainer({
       {resolvedStyle.background && (
         <BackgroundRenderer
           background={resolvedStyle.background}
-          // '100%' width/height resolves reliably, even for wrap_content
-          // parents. absoluteFill's right:0/bottom:0 fails on iOS wrap_content
-          // parents, leaving the gradient at zero height.
-          style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }}
+          // Fill the FULL gallery box, including its padding. `width/height: 100%`
+          // only covers the content box, so with container padding the background
+          // stopped short on the right/bottom (QA). absoluteFill (top/left/right/
+          // bottom: 0) reaches the padding edges. The gallery always has a bounded
+          // box here (the FlatList is in-flow), so the iOS wrap_content zero-height
+          // case that affects the generic BackgroundRenderer does not apply.
+          style={StyleSheet.absoluteFillObject}
         >
           {null}
         </BackgroundRenderer>
@@ -616,16 +644,30 @@ export const GalleryContainer = React.memo(function GalleryContainer({
       {carouselList}
 
       {showIndicators && (
-        <Indicator
-          count={node.children.length}
-          activeIndex={activeIndex}
-          activeColor={indicatorStyle?.activeColor}
-          inactiveColor={indicatorStyle?.inactiveColor}
-          size={indicatorStyle?.size}
-          spacing={indicatorStyle?.spacing}
-          shape={indicatorStyle?.shape}
-          vertical={isVertical}
-        />
+        // Overlay the dots (absolute) instead of stacking them in-flow below the
+        // carousel. In-flow dots stole vertical space from a bounded gallery, so
+        // slide bottoms — and the buttons in them — were clipped when indicators
+        // were on (QA blocker). This matches Flutter, which overlays indicators in
+        // a Stack (bottomCenter for horizontal, centerRight for vertical).
+        <View
+          pointerEvents="box-none"
+          style={
+            isVertical
+              ? { position: 'absolute', top: 0, bottom: 0, right: 4, justifyContent: 'center' }
+              : { position: 'absolute', left: 0, right: 0, bottom: 4, alignItems: 'center' }
+          }
+        >
+          <Indicator
+            count={node.children.length}
+            activeIndex={activeIndex}
+            activeColor={indicatorStyle?.activeColor}
+            inactiveColor={indicatorStyle?.inactiveColor}
+            size={indicatorStyle?.size}
+            spacing={indicatorStyle?.spacing}
+            shape={indicatorStyle?.shape}
+            vertical={isVertical}
+          />
+        </View>
       )}
 
       {showArrows && node.children.length > 1 && (

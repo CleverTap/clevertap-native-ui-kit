@@ -4,6 +4,7 @@ import {
   computeFlowSnapOffsets,
   effectiveItemsPerView,
   gridItemMainSize,
+  slideMainRef,
 } from '../src/renderer/containers/galleryLayout';
 import { resolveBoxDimensionsPx } from '../src/renderer/containers/boxDimensions';
 import type { Dimension, Layout } from '../src/models/Layout';
@@ -132,5 +133,39 @@ describe('gridItemMainSize — (content − spacing×(n−1)) / n', () => {
   });
   it('guards n <= 0', () => {
     expect(gridItemMainSize(1000, 8, 0)).toBe(1000);
+  });
+});
+
+// ─── slideMainRef — per-slide % reference (SDK-6499 parity) ────────────────────
+
+describe('slideMainRef — per-slide percent reference', () => {
+  const W = 1000;
+  const SP = 8;
+
+  it('100% fills the full carousel extent (no spacing strip)', () => {
+    expect(slideMainRef(pct(100), W, SP)).toBe(1000);
+  });
+
+  it('>100% also resolves against the full extent (stays oversized)', () => {
+    expect(slideMainRef(pct(120), W, SP)).toBe(1000);
+  });
+
+  it('match_parent fills the full carousel extent', () => {
+    expect(slideMainRef({ value: 0, unit: 'dp', special: 'match_parent' }, W, SP)).toBe(1000);
+  });
+
+  it('<100% reserves one inter-item gap so two 50% slides + gap fit exactly', () => {
+    // 50% of (1000 - 8) = 496; 496 + 496 + 8 gap = 1000
+    expect(slideMainRef(pct(50), W, SP)).toBe(496);
+  });
+
+  it('undeclared / fixed / wrap dims use the gap-reserved extent', () => {
+    expect(slideMainRef(undefined, W, SP)).toBe(992);
+    expect(slideMainRef(dp(300), W, SP)).toBe(992);
+    expect(slideMainRef({ value: 0, unit: 'dp', special: 'wrap_content' }, W, SP)).toBe(992);
+  });
+
+  it('never returns negative when spacing exceeds the extent', () => {
+    expect(slideMainRef(pct(50), 4, 8)).toBe(0);
   });
 });
