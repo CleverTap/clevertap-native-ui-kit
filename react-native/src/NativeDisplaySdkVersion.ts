@@ -25,9 +25,15 @@ export const NAME: string = '1.1.0';
 export const CODE: number = 10100;
 
 /**
- * Name passed to the Core SDK's `setCustomSdkVersion(name, code)` so events are
- * attributed to "Native Display" rather than the host wrapper
- * (clevertap-react-native tags itself as "React-Native"). Matches iOS/Android.
+ * The Native Display SDK's name. The *native* Android/iOS ND SDKs pass this to
+ * Core's `setCustomSdkVersion(name, code)` because, in a direct integration,
+ * nothing else owns that single slot.
+ *
+ * In a React Native integration the host wrapper (clevertap-react-native) owns
+ * the single `lib` / custom-SDK slot and re-stamps `lib` to "React-Native" on
+ * every instance init, so ND must NOT override it here. ND attribution is carried
+ * per-event instead via the `nd_`-namespaced properties below (the composable,
+ * cross-platform mechanism, matching Flutter). Kept for reference/parity.
  */
 export const LIBRARY_NAME: string = 'Native Display';
 
