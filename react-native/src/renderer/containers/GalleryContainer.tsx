@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, FlatList, Pressable, Text, StyleSheet } from 'react-native';
+import { View, FlatList, Pressable, Text } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import type { NativeDisplayContainer } from '../../models/NativeDisplayNode';
 import type { Style } from '../../models/Style';
@@ -636,7 +636,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
           // bottom: 0) reaches the padding edges. The gallery always has a bounded
           // box here (the FlatList is in-flow), so the iOS wrap_content zero-height
           // case that affects the generic BackgroundRenderer does not apply.
-          style={StyleSheet.absoluteFillObject}
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
         >
           {null}
         </BackgroundRenderer>
