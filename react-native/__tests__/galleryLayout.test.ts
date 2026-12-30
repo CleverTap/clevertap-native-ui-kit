@@ -154,9 +154,11 @@ describe('slideMainRef — per-slide percent reference', () => {
     expect(slideMainRef({ value: 0, unit: 'dp', special: 'match_parent' }, W, SP)).toBe(1000);
   });
 
-  it('<100% reserves one inter-item gap so two 50% slides + gap fit exactly', () => {
-    // 50% of (1000 - 8) = 496; 496 + 496 + 8 gap = 1000
-    expect(slideMainRef(pct(50), W, SP)).toBe(496);
+  it('<100% resolves against the gap-reserved extent (two 50% slides + gap fit exactly)', () => {
+    // Returns the REFERENCE extent (carousel − one gap = 992), NOT the final slide
+    // size: the slide's own 50% is applied downstream by resolveBoxDimensionsPx.
+    // 50% of 992 = 496, and 496 + 496 + 8 gap = 1000 → two 50% slides fit exactly.
+    expect(slideMainRef(pct(50), W, SP)).toBe(992);
   });
 
   it('undeclared / fixed / wrap dims use the gap-reserved extent', () => {
