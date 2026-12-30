@@ -3,7 +3,7 @@ import { View, Text, Pressable, StatusBar, StyleSheet, Platform, Linking } from 
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import CleverTap from 'clevertap-react-native';
 import { NativeDisplayBridge } from '@clevertap/native-display-sdk';
-import { parseAutomationUrl, triggerAutomation } from './screenshotAutomation';
+import { parseAutomationUrl, triggerAutomation, parseNavUrl, triggerNav } from './screenshotAutomation';
 import { CleverTapIntegrationScreen } from './screens/CleverTapIntegrationScreen';
 import { BridgeIntegrationScreen } from './screens/BridgeIntegrationScreen';
 import { TestConfigBrowserScreen } from './screens/TestConfigBrowserScreen';
@@ -82,6 +82,14 @@ export default function App(): React.ReactElement {
   // event). Inert unless a URL is opened, so no effect on normal usage.
   useEffect(() => {
     const handleUrl = (url: string | null): void => {
+      // Navigation deep link (test harness): switch tab + optional browser index.
+      const nav = parseNavUrl(url);
+      if (nav) {
+        const keys: Screen[] = ['ct', 'bridge', 'browser', 'slots', 'banners', 'font', 'parity'];
+        if ((keys as string[]).includes(nav.screen)) setScreen(nav.screen as Screen);
+        triggerNav(nav);
+        return;
+      }
       const request = parseAutomationUrl(url);
       if (!request) return;
       setScreen('ct');

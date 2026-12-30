@@ -37,6 +37,18 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     return true
   }
+
+  // Forward incoming deep links to React Native's Linking module so the JS
+  // `Linking` API (getInitialURL / 'url' event) receives them. Without this the
+  // ndautomation:// automation deep links (event firing + screen navigation)
+  // are silently dropped on iOS. Parity with the Android intent-filter path.
+  func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    return RCTLinkingManager.application(app, open: url, options: options)
+  }
 }
 
 class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {

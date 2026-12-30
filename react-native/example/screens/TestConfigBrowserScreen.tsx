@@ -12,6 +12,7 @@ import { NativeDisplayBridge } from '@clevertap/native-display-sdk';
 import type { NativeDisplayBridgeListener, NativeDisplayUnit } from '@clevertap/native-display-sdk';
 import { NativeDisplayView } from '@clevertap/native-display-sdk';
 import { ALL_CONFIGS } from '../testConfigs/configRegistry';
+import { subscribeNav } from '../screenshotAutomation';
 
 // Material3 default light theme colors, mirroring the Android sample app's
 // MaterialTheme so this screen renders 1:1 with android-sample's TestBrowserScreen.kt.
@@ -36,6 +37,14 @@ export function TestConfigBrowserScreen(): React.ReactElement {
   const [index, setIndex] = useState(0);
   const [unit, setUnit] = useState<NativeDisplayUnit | null>(null);
   const chipScrollRef = useRef<ScrollView>(null);
+
+  // Navigation deep link: jump straight to a config by 0-based index so an
+  // external script can drive carousel/ND test cases without tapping.
+  useEffect(() => subscribeNav((r) => {
+    if (r.screen === 'browser' && r.index != null && r.index >= 0 && r.index < ALL_CONFIGS.length) {
+      setIndex(r.index);
+    }
+  }), []);
 
   const entry = ALL_CONFIGS[index]!;
   const total = ALL_CONFIGS.length;
