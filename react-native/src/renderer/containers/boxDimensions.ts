@@ -28,10 +28,13 @@ export function isFixedDim(dim: Dimension | undefined): boolean {
 
 /**
  * Work out the BOX pixel size in JS, matching the cross-platform rule:
- *  0. aspectRatio overrides percent — when aspectRatio is set and NOT both width
- *     & height are fixed, the box takes the FULL available parent width and
- *     derives height = width / aspectRatio, ignoring width.percent/height.percent.
- *     (Only skipped when BOTH width AND height are fixed dp/sp/px.)
+ *  0. aspectRatio honors the resolved width — when aspectRatio is set (and > 0)
+ *     and NOT both width & height are fixed, the box resolves its WIDTH against
+ *     the parent (honoring width.percent / match_parent) and derives
+ *     height = resolvedWidth / aspectRatio, ignoring height.percent. The rare
+ *     height-only case (width absent, height present) inverts: height is honored
+ *     and width = height * aspectRatio. (Only skipped when BOTH width AND height
+ *     are fixed dp/sp/px.) Parity with the Android reference applySizing.
  *  1. Fixed dp/sp/px height
  *  2. Percent height of the parent
  *  3. Parent height
@@ -48,10 +51,17 @@ export function resolveBoxDimensionsPx(
 ): { width: number; height: number } {
   const bothFixed = isFixedDim(layout.width) && isFixedDim(layout.height);
 
-  // 0. aspectRatio overrides percent: full parent width, height derived from AR.
-  //    width.percent / height.percent are ignored.
+  // 0. aspectRatio honors the resolved width and derives height from the ratio.
+  //    height.percent is ignored. The height-only case (no width) inverts.
   if (layout.aspectRatio != null && layout.aspectRatio > 0 && !bothFixed) {
-    const width = rootWidth;
+    const heightDriven = layout.width == null && layout.height != null;
+    if (heightDriven) {
+      const height = dimensionToPx(layout.height, rootHeight) ?? rootHeight;
+      return { width: height * layout.aspectRatio, height };
+    }
+    // Width-driven (default): honor width (percent / match_parent / fixed); a
+    // missing width fills the full parent width, matching the Android reference.
+    const width = dimensionToPx(layout.width, rootWidth) ?? rootWidth;
     return { width, height: width / layout.aspectRatio };
   }
 

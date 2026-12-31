@@ -72,7 +72,7 @@ Each **Wn** becomes a Jira ticket under the epic.
 | **W2** | **Android — flow-mode chrome + full-height + snap-to-viewport** | Android | Render arrows/dots/autoscroll/loop in `free_flow`(+grid); default no-height slides to full height; add optional snap-to-viewport. |
 | **W3** | **iOS — flow-mode chrome + full-height + snap-to-viewport** | iOS | Width already honoured; add arrows/dots/autoscroll/loop + full-height default + snap-to-viewport to flow modes. |
 | **W4** | **Flutter — real per-mode rendering** | Flutter | Replace single-`PageView`-for-all-modes with distinct `snapping` / `free_flow` / `free_flow_grid` engines; then chrome + full-height + snap-to-viewport. Largest lift. |
-| **W5** | **React Native — audit + `free_flow` parity** | RN | **Audit not yet done.** Audit `react-native/src/renderer` gallery vs the guide, then implement `free_flow` parity (width, full-height, chrome, snap). |
+| **W5** | **React Native — audit + `free_flow` parity** | RN | **Done (1.1.0, PR #99).** `free_flow` parity (width, full-height, chrome, snap) + per-slide impressions implemented; verified on-device (Android + iOS). |
 | **W6** | **Validation — reject duplicate sibling ids** | All | Pre-render validation; Android currently hard-crashes, others corrupt state. |
 | **W7** | **Cross-platform screenshot parity** | Testing | `/nd-screenshot-compare` across Android+iOS (Flutter/native/RN) for a canonical carousel set; sign-off gate. |
 | **W8** | **Sample app carousel demos** | Samples | Add/refresh a dashboard-style carousel demo in each sample app. |

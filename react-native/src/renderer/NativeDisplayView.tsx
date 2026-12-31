@@ -97,22 +97,28 @@ export function NativeDisplayView(props: NativeDisplayViewProps): React.ReactEle
       }
     : null;
 
+  // True once the unit has a resolved root size. We key the viewed effect on
+  // THIS boolean, not on `root` itself: `root` is a new object every time the
+  // measured size changes (e.g. a rotation / resize), and keying on it would run
+  // the cleanup — which releases the unit AND clears its per-slide dedup — and
+  // re-fire the Viewed on every rotation. Keying on "does a root exist" fires
+  // once when the unit first measures and again only on a real unmount / unit
+  // swap, never on a rotation.
+  const hasRoot = root != null;
   useEffect(() => {
-    if (!unitId || !root) return;
+    if (!unitId || !hasRoot) return;
     // Fire once when the unit appears. The bridge tracker dedupes, so a plain
     // re-render won't fire it again.
     NativeDisplayBridge.shared.pushViewedEvent(unitId);
     actionListenerRef.current?.onDisplayUnitViewed?.(unitId);
     actionListenerRef.current?.onTrackEvent?.('Notification Viewed', undefined);
 
-    // On unmount, release the unit so a later remount (scrolled back in,
-    // navigated back to) fires Viewed again. Keyed on [unitId, root] only
-    // (not actionListener) so it runs on a real unmount / unit swap, not
-    // every render - rotations re-render without unmounting.
+    // On unmount (or unit swap), release the unit so a later remount (scrolled
+    // back in, navigated back to) fires Viewed again.
     return () => {
       NativeDisplayBridge.shared.releaseViewedUnit(unitId);
     };
-  }, [unitId, root]);
+  }, [unitId, hasRoot]);
 
   if (!root) return null;
 

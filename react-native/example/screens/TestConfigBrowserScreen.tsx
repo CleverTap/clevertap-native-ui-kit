@@ -12,6 +12,7 @@ import { NativeDisplayBridge } from '@clevertap/native-display-sdk';
 import type { NativeDisplayBridgeListener, NativeDisplayUnit } from '@clevertap/native-display-sdk';
 import { NativeDisplayView } from '@clevertap/native-display-sdk';
 import { ALL_CONFIGS } from '../testConfigs/configRegistry';
+import { subscribeNav } from '../screenshotAutomation';
 
 // Material3 default light theme colors, mirroring the Android sample app's
 // MaterialTheme so this screen renders 1:1 with android-sample's TestBrowserScreen.kt.
@@ -35,7 +36,37 @@ export function TestConfigBrowserScreen(): React.ReactElement {
   const { width: screenWidth } = useWindowDimensions();
   const [index, setIndex] = useState(0);
   const [unit, setUnit] = useState<NativeDisplayUnit | null>(null);
+  const [viewedLog, setViewedLog] = useState<string[]>([]);
   const chipScrollRef = useRef<ScrollView>(null);
+
+  // On-screen impression log so carousel Viewed events (unit-level + per-slide)
+  // are observable here: a rotation should add nothing (already impressed), while
+  // leaving + returning the tab, or switching config, re-impresses.
+  const viewedListener = React.useMemo(() => {
+    const push = (line: string) =>
+      setViewedLog((prev) => [`${new Date().toLocaleTimeString('en-GB')} ${line}`, ...prev].slice(0, 8));
+    return {
+      onDisplayUnitViewed(unitId: string): void {
+        push(`Unit Viewed: ${unitId}`);
+      },
+      onNotificationSlideViewed(
+        _unitId: string,
+        elementId: string,
+        idx: number,
+        extras: Record<string, unknown>,
+      ): void {
+        push(`Slide Viewed #${idx} (${elementId}) wzrk_index=${extras.wzrk_index}`);
+      },
+    };
+  }, []);
+
+  // Navigation deep link: jump straight to a config by 0-based index so an
+  // external script can drive carousel/ND test cases without tapping.
+  useEffect(() => subscribeNav((r) => {
+    if (r.screen === 'browser' && r.index != null && r.index >= 0 && r.index < ALL_CONFIGS.length) {
+      setIndex(r.index);
+    }
+  }), []);
 
   const entry = ALL_CONFIGS[index]!;
   const total = ALL_CONFIGS.length;
@@ -142,8 +173,16 @@ export function TestConfigBrowserScreen(): React.ReactElement {
       <View style={styles.contentArea}>
         {unit && (
           <ScrollView style={styles.contentScroll}>
-            <NativeDisplayView unit={unit} />
+            <NativeDisplayView unit={unit} actionListener={viewedListener} />
           </ScrollView>
+        )}
+        {viewedLog.length > 0 && (
+          <View style={styles.viewedOverlay} pointerEvents="none">
+            <Text style={styles.viewedOverlayTitle}>Viewed events ({viewedLog.length})</Text>
+            {viewedLog.map((l, i) => (
+              <Text key={i} style={styles.viewedOverlayLine} numberOfLines={1}>{l}</Text>
+            ))}
+          </View>
         )}
       </View>
     </SafeAreaView>
@@ -151,6 +190,17 @@ export function TestConfigBrowserScreen(): React.ReactElement {
 }
 
 const styles = StyleSheet.create({
+  viewedOverlay: {
+    position: 'absolute',
+    left: 8,
+    right: 8,
+    bottom: 8,
+    backgroundColor: 'rgba(0,0,0,0.82)',
+    borderRadius: 8,
+    padding: 8,
+  },
+  viewedOverlayTitle: { color: '#FFD700', fontSize: 12, fontWeight: '700', marginBottom: 2 },
+  viewedOverlayLine: { color: '#A8D5A2', fontSize: 11, fontFamily: 'monospace' },
   container: {
     flex: 1,
     backgroundColor: M3.surface,

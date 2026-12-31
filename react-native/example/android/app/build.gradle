@@ -118,7 +118,9 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
-    implementation 'com.clevertap.android:clevertap-android-sdk:7.+'
+    // 9.0.0+ required for per-slide (element-viewed) Native Display impressions;
+    // matches the Core SDK bundled by clevertap-react-native 5.0.0.
+    implementation 'com.clevertap.android:clevertap-android-sdk:9.0.0'
     implementation 'com.google.firebase:firebase-messaging:23.+'
 
     if (hermesEnabled.toBoolean()) {

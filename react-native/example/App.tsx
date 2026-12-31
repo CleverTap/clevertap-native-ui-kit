@@ -3,15 +3,16 @@ import { View, Text, Pressable, StatusBar, StyleSheet, Platform, Linking } from 
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import CleverTap from 'clevertap-react-native';
 import { NativeDisplayBridge } from '@clevertap/native-display-sdk';
-import { parseAutomationUrl, triggerAutomation } from './screenshotAutomation';
+import { parseAutomationUrl, triggerAutomation, parseNavUrl, triggerNav } from './screenshotAutomation';
 import { CleverTapIntegrationScreen } from './screens/CleverTapIntegrationScreen';
 import { BridgeIntegrationScreen } from './screens/BridgeIntegrationScreen';
 import { TestConfigBrowserScreen } from './screens/TestConfigBrowserScreen';
 import { SlotDemoScreen } from './screens/SlotDemoScreen';
 import { BannerShowcaseScreen } from './screens/BannerShowcaseScreen';
 import { FontDemoScreen } from './screens/FontDemoScreen';
+import { FreeFlowCarouselParityScreen } from './screens/FreeFlowCarouselParityScreen';
 
-type Screen = 'ct' | 'bridge' | 'browser' | 'slots' | 'banners' | 'font';
+type Screen = 'ct' | 'bridge' | 'browser' | 'slots' | 'banners' | 'font' | 'parity';
 
 // Mirrors Android `NavigationBarItem`: emoji icon stacked above text label,
 // with the active tab tinted in the primary accent color. Order is kept aligned
@@ -24,6 +25,7 @@ const TABS: ReadonlyArray<{ key: Screen; icon: string; label: string }> = [
   { key: 'bridge',  icon: '🔗', label: 'Bridge'  },
   { key: 'banners', icon: '🖼️', label: 'Banners' },
   { key: 'font',    icon: '🔤', label: 'Fonts'   },
+  { key: 'parity',  icon: '🎠', label: 'Carousel' },
 ];
 
 export default function App(): React.ReactElement {
@@ -80,6 +82,14 @@ export default function App(): React.ReactElement {
   // event). Inert unless a URL is opened, so no effect on normal usage.
   useEffect(() => {
     const handleUrl = (url: string | null): void => {
+      // Navigation deep link (test harness): switch tab + optional browser index.
+      const nav = parseNavUrl(url);
+      if (nav) {
+        const keys: Screen[] = ['ct', 'bridge', 'browser', 'slots', 'banners', 'font', 'parity'];
+        if ((keys as string[]).includes(nav.screen)) setScreen(nav.screen as Screen);
+        triggerNav(nav);
+        return;
+      }
       const request = parseAutomationUrl(url);
       if (!request) return;
       setScreen('ct');
@@ -107,6 +117,7 @@ export default function App(): React.ReactElement {
         {screen === 'slots'   && <SlotDemoScreen />}
         {screen === 'banners' && <BannerShowcaseScreen />}
         {screen === 'font'    && <FontDemoScreen />}
+        {screen === 'parity'  && <FreeFlowCarouselParityScreen />}
       </View>
       {/* Bottom navigation bar - mirrors Android NavigationBar in MainActivity.kt */}
       <View style={styles.tabs}>
