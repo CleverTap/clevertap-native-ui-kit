@@ -1,10 +1,8 @@
-import { NativeModules } from 'react-native';
 import { NativeDisplayUnit } from './NativeDisplayUnit';
 import { NativeDisplayConfigParser } from './NativeDisplayConfigParser';
 import { NativeDisplayUnitCache } from './NativeDisplayUnitCache';
 import { deferToIdleAsync } from '../utils/threading';
-import { sanitizeExtras } from '../handler/ActionAttributionExtras';
-import { CODE as ND_LIB_VERSION_CODE, LIBRARY_NAME } from '../NativeDisplaySdkVersion';
+import { sanitizeExtras, slideViewedExtras } from '../handler/ActionAttributionExtras';
 import { NDLogger, NDLogLevel } from '../internal/NDLogger';
 
 export interface NativeDisplayBridgeListener {
@@ -20,51 +18,14 @@ export interface NativeDisplayBridgeListener {
 const _viewedUnits = new Set<string>();
 
 /**
- * The CleverTap native module we last tagged with setLibrary(). We keep it
- * so re-running bind() on the same instance (e.g. Fast Refresh) doesn't
- * tag it again. A new instance gets tagged fresh.
+ * Per-slide impressions (gallery slide "Notification Viewed") that already
+ * fired in this JS context, keyed `` `${unitId}#${index}` ``. Parallel to
+ * `_viewedUnits` but one entry per slide so each slide impresses at most once
+ * per impression session. Cleared alongside the unit in `releaseViewedUnit`
+ * (unmount), `resetViewedTracker` (host-driven), and `resetSlideViewed` (the
+ * gallery's own identity-change reset).
  */
-let _taggedCleverTapNativeModule: unknown = null;
-
-/**
- * Tell the CleverTap Core SDK that events come from "Native Display" (with
- * our version) so analytics get attributed to us.
- *
- * We call setLibrary() straight on NativeModules.CleverTapReact because the
- * public CleverTap JS object doesn't expose it - only the native module
- * does. The module name has been stable since v1.x. If anything is missing
- * or fails, the try/catch just warns and clicks still work, only without
- * our identity tag.
- */
-function _tagNativeDisplayLibrary(): void {
-  try {
-    const modules = NativeModules as Record<string, unknown> | null | undefined;
-    const ctRaw = modules?.['CleverTapReact'];
-    if (!ctRaw || typeof ctRaw !== 'object') return;
-    if (_taggedCleverTapNativeModule === ctRaw) return;
-    const ctMod = ctRaw as Record<string, unknown>;
-    if (typeof ctMod['setLibrary'] !== 'function') {
-      NDLogger.w(
-        'NativeDisplayBridge',
-        'Cannot tag Core SDK with "Native Display": ' +
-        'NativeModules.CleverTapReact.setLibrary not found. ' +
-        'Update `@clevertap/clevertap-react-native` to enable wrapper SDK attribution.',
-      );
-      return;
-    }
-    (ctMod['setLibrary'] as (name: string, version: number) => void)(
-      LIBRARY_NAME,
-      ND_LIB_VERSION_CODE,
-    );
-    _taggedCleverTapNativeModule = ctRaw;
-    NDLogger.d(
-      'NativeDisplayBridge',
-      `Tagged Core SDK as "${LIBRARY_NAME}" version ${ND_LIB_VERSION_CODE}`,
-    );
-  } catch (e) {
-    NDLogger.w('NativeDisplayBridge', 'setLibrary tagging failed:', e);
-  }
-}
+const _viewedSlides = new Set<string>();
 
 /**
  * Copy the Core SDK's debug level so our logs follow the same setting the
@@ -149,8 +110,13 @@ export class NativeDisplayBridge {
 
     this._cleverTap = ct;
 
-    // Tag Core SDK events as "Native Display" for attribution.
-    _tagNativeDisplayLibrary();
+    // ND attribution is carried per-event via the `nd_`-namespaced properties
+    // (nd_lib_v_name / nd_lib_v_code) added in ActionAttributionExtras.sanitizeExtras.
+    // We deliberately do NOT call setLibrary()/setCustomSdkVersion here: in a wrapper
+    // integration the host (clevertap-react-native) owns the single `lib` / custom-SDK
+    // slot and re-stamps `lib` to "React-Native" on every instance init, so an override
+    // cannot win on Android and only leaks into `lib` on iOS. The per-event nd_ fields
+    // are the composable, cross-platform attribution (matching native ND + Flutter).
 
     // Follow the host's debug level unless the client set our own.
     _syncLogLevelFromCoreSdk(ct);
@@ -267,8 +233,27 @@ export class NativeDisplayBridge {
   resetViewedTracker(unitId?: string): void {
     if (unitId) {
       _viewedUnits.delete(unitId);
+      this._clearSlidesForUnit(unitId);
     } else {
       _viewedUnits.clear();
+      _viewedSlides.clear();
+    }
+  }
+
+  /**
+   * Forget the per-slide impressions recorded for a unit so its gallery
+   * re-impresses from scratch. Called by the gallery when its node identity
+   * changes (native parity) — the unit-level `Notification Viewed` is left
+   * untouched, only the slide dedup is reset.
+   */
+  resetSlideViewed(unitId: string): void {
+    if (unitId) this._clearSlidesForUnit(unitId);
+  }
+
+  private _clearSlidesForUnit(unitId: string): void {
+    const prefix = `${unitId}#`;
+    for (const key of _viewedSlides) {
+      if (key.startsWith(prefix)) _viewedSlides.delete(key);
     }
   }
 
@@ -279,7 +264,10 @@ export class NativeDisplayBridge {
    * bookkeeping, unlike resetViewedTracker which the host calls.
    */
   releaseViewedUnit(unitId: string): void {
-    if (unitId) _viewedUnits.delete(unitId);
+    if (unitId) {
+      _viewedUnits.delete(unitId);
+      this._clearSlidesForUnit(unitId);
+    }
   }
 
   /**
@@ -356,6 +344,60 @@ export class NativeDisplayBridge {
     } else {
       NDLogger.w('NativeDisplayBridge', `pushDisplayUnitClickedEventForID not available. Clicked event for ${unitId} not sent.`);
     }
+  }
+
+  /**
+   * Push a per-slide "Notification Viewed" (gallery slide impression) to
+   * CleverTap. Dedup-gated by `` `${unitId}#${index}` `` so each slide impresses
+   * at most once per session; returns `true` when this call actually recorded a
+   * new impression (so the caller can fire its host callback once), `false` when
+   * it was a duplicate or no CleverTap instance is bound.
+   *
+   * Uses the element-aware Core SDK method
+   * `pushDisplayUnitElementViewedEventForID(unitID, additionalProperties)` when
+   * present (clevertap-react-native >= 5.0.0). On older hosts it degrades
+   * gracefully: the impression is still deduped/tracked and the host callback
+   * still fires, only the Core SDK event + version stamp aren't forwarded.
+   */
+  pushElementViewedEvent(unitId: string, elementId: string, index: number): boolean {
+    // Dedup FIRST — independent of whether a CleverTap instance is bound yet — so
+    // the host callback still fires exactly once per slide even before Core is
+    // wired. Slides with no unitId (preview / raw JSON) aren't deduped (there's
+    // no unit to key on); the gallery only wires the bridge when a unitId exists.
+    if (unitId) {
+      const key = `${unitId}#${index}`;
+      if (_viewedSlides.has(key)) return false;
+      _viewedSlides.add(key);
+    }
+
+    const ct = this._cleverTap;
+    const fn = ct ? ct['pushDisplayUnitElementViewedEventForID'] : undefined;
+    if (typeof fn === 'function') {
+      const props = sanitizeExtras(slideViewedExtras(elementId, index));
+      try {
+        NDLogger.d('NativeDisplayBridge', `Pushing element-viewed event for unit: ${unitId} slide: ${index}`);
+        (fn as (id: string, p: Record<string, unknown>) => void)(unitId, props);
+      } catch (e) {
+        // Never let a Core-SDK throw abort the surrounding tail-group loop or
+        // propagate out of the FlatList viewability callback. Roll back the dedup
+        // so the impression can retry on a later pass, and report not-recorded.
+        if (unitId) _viewedSlides.delete(`${unitId}#${index}`);
+        NDLogger.w('NativeDisplayBridge', `element-viewed push failed for ${unitId}#${index}: ${String(e)}`);
+        return false;
+      }
+    } else if (!ct) {
+      // No CleverTap bound yet: the impression is deduped + surfaced to the host
+      // via the action listener; the Core event fires on a later pass once bound.
+      NDLogger.d('NativeDisplayBridge', `element-viewed (no CleverTap bound) unit: ${unitId} slide: ${index}`);
+    } else {
+      NDLogger.w(
+        'NativeDisplayBridge',
+        'pushDisplayUnitElementViewedEventForID not available; ' +
+        'per-slide viewed attribution was not forwarded to Core SDK. ' +
+        'Update `clevertap-react-native` to >= 5.0.0 to receive slide impressions.',
+      );
+    }
+    return true;
   }
 
   private _notifyListeners(units: NativeDisplayUnit[]): void {

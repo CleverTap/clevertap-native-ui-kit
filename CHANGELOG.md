@@ -11,6 +11,54 @@ name the platform. Git tags follow the per-platform convention: iOS and Android
 use a bare semver tag (e.g. `1.0.0`); React Native and Flutter use a prefixed tag
 (e.g. `react-native-v1.0.0`).
 
+## [React Native 1.1.0] - 2026-12-31
+
+**Official support for Native Display carousels on React Native.**
+Dashboard-authored carousels now render as fully native UI - no WebViews - with
+per-slide layouts, chrome, and attribution handled by the SDK, matching the
+Android and iOS SDKs.
+
+### Added
+
+- **Carousel (gallery) rendering.** Build horizontal or vertical carousels from a
+  single JSON config. In free-flow mode each slide keeps its own `width` - a
+  `percent` width resolves against the carousel content width - so slides of
+  different widths sit side by side with neighbours peeking, and a full-width
+  (`100%`) slide fills the carousel edge to edge. Supports page indicators
+  (`showIndicators`), optional snap-to-slide (`snapBehavior`: `none` / `start` /
+  `center` / `end`), navigation arrows, auto-scroll, looping, and a configurable
+  initial page. The carousel settles cleanly at the end so the last slide and its
+  indicator dot are always reachable, and keeps its position across re-render and
+  rotation.
+- **Per-slide impression analytics.** Alongside the carousel-level
+  `Notification Viewed`, the SDK reports a `Notification Viewed` for each slide as
+  it settles into view - attributed with `wzrk_element_id` (slide id) and
+  `wzrk_index` (0-based slide index) - so reporting can measure which slides were
+  actually seen. De-duplicated per slide per impression; re-counts when the unit
+  leaves and re-enters the screen. Host apps can observe each per-slide impression
+  through a new `onNotificationSlideViewed(unitId, elementId, index, extras)`
+  listener callback. Requires `clevertap-react-native` **5.0.0+** (CleverTap Core
+  Android **9.0.0+** / iOS **7.9.2+**, bundled by that wrapper); on older host
+  versions per-slide reporting is skipped (no crash) while the carousel-level
+  `Notification Viewed` continues to fire.
+
+### Fixed
+
+- Slide content is no longer clipped at the bottom when the carousel has a
+  `borderWidth` or padding — slides size against the content box (inside the
+  border + padding), not the full box.
+- Page indicator dots overlay the carousel instead of taking layout height, so a
+  bounded gallery no longer trims the slide bottom (and its buttons stay tappable).
+- A full-width (`100%` / `match_parent`) slide fills the carousel edge-to-edge with
+  no leftover strip at the trailing edge.
+- Per-slide impressions fire from the real scroll position: rotating to landscape
+  (or any relayout) no longer reports every remaining slide at once, and the last
+  slide's impression is no longer missed on a fling straight to the end.
+- `aspectRatio` honours a declared `width.percent` and derives height from the
+  resolved width.
+- Malformed `animation` values from the backend (unknown type/easing, non-numeric
+  duration/delay) fall back safely and warn, instead of failing config parse.
+
 ## [Flutter 1.1.0] - 2026-12-23
 
 **Official support for Native Display carousels on Flutter.** Dashboard-authored
@@ -171,6 +219,7 @@ Initial release.
 - Two integration paths on each platform: slot-based rendering (recommended) and
   custom / standalone rendering where you feed JSON yourself.
 
+[React Native 1.1.0]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/react-native-v1.1.0
 [Flutter 1.1.0]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/flutter-v1.1.0
 [iOS & Android 1.1.0]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/1.1.0
 [iOS 1.0.1]: https://github.com/CleverTap/clevertap-native-ui-kit/releases/tag/1.0.1

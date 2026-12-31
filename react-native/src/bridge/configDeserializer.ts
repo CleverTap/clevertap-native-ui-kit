@@ -3,8 +3,99 @@ import { NativeDisplayNode } from '../models/NativeDisplayNode';
 import { parseDimension } from '../models/Layout';
 import { parseTextDimension } from '../models/Style';
 import type { Action } from '../models/Action';
+import type { Animation } from '../models/Animation';
+import type { AnimationType, EasingType } from '../models/enums';
+import { NDLogger } from '../internal/NDLogger';
 
 type Raw = Record<string, unknown>;
+
+// Valid animation-config enum values. These mirror the AnimationType / EasingType
+// unions in models/enums.ts and the lenient custom serializers the other
+// platforms use (Android AnimationTypeSerializer / EasingSerializer, iOS/Flutter
+// equivalents): the backend may send an unknown/invalid animation value (e.g.
+// "instant") and the renderer must degrade gracefully with a warning rather than
+// throw or mis-handle it. Scope is STRICTLY the animation enums — structural
+// enums (container/element/dimension types) are left strict on purpose.
+const VALID_ANIMATION_TYPES = new Set<string>([
+  'none',
+  'fade_in',
+  'slide_in_left',
+  'slide_in_right',
+  'slide_in_top',
+  'slide_in_bottom',
+  'scale_in',
+  'fade_scale_in',
+  'fade_slide_in',
+]);
+
+const VALID_EASINGS = new Set<string>([
+  'linear',
+  'ease_in',
+  'ease_out',
+  'ease_in_out',
+  'ease_in_back',
+  'ease_out_back',
+]);
+
+/**
+ * Parse an `animation` object leniently, matching the other platforms' custom
+ * serializers:
+ *   - unknown/invalid `type`         → 'none' (no animation) + warn
+ *   - unknown/invalid `easing` value → 'linear' + warn
+ *   - absent `type`                  → 'none' (default, no warn)
+ *   - absent `easing`                → left undefined so the renderer applies its
+ *                                      'ease_out' default (unchanged, no warn)
+ * Never throws on an unrecognized value.
+ */
+/**
+ * Coerce a backend value to a finite number, or `undefined` when it isn't one
+ * (e.g. a non-numeric string like "fast"). Keeps a bad value from reaching the
+ * renderer as NaN — the field just falls back to its default. This is the
+ * invalid-value resilience contract: a malformed field degrades, never breaks.
+ */
+function finiteNum(v: unknown): number | undefined {
+  if (v == null) return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function parseAnimation(raw: Raw): Animation {
+  const rawType = raw['type'];
+  let type: AnimationType;
+  if (typeof rawType === 'string' && VALID_ANIMATION_TYPES.has(rawType)) {
+    type = rawType as AnimationType;
+  } else {
+    if (rawType !== undefined && rawType !== null) {
+      NDLogger.w(
+        'ConfigDeserializer',
+        `Unknown animation type '${String(rawType)}'; falling back to 'none' (no animation)`,
+      );
+    }
+    type = 'none';
+  }
+
+  const rawEasing = raw['easing'];
+  let easing: EasingType | undefined;
+  if (rawEasing === undefined || rawEasing === null) {
+    // Absent key: keep undefined so the renderer's default ('ease_out') applies.
+    easing = undefined;
+  } else if (typeof rawEasing === 'string' && VALID_EASINGS.has(rawEasing)) {
+    easing = rawEasing as EasingType;
+  } else {
+    NDLogger.w(
+      'ConfigDeserializer',
+      `Unknown easing '${String(rawEasing)}'; falling back to 'linear'`,
+    );
+    easing = 'linear';
+  }
+
+  return {
+    type,
+    duration: finiteNum(raw['duration']),
+    delay: finiteNum(raw['delay']),
+    easing,
+  };
+}
 
 /**
  * Turn every value in a record into a string. The backend sometimes sends
@@ -152,7 +243,7 @@ function parseNode(raw: Raw): NativeDisplayNode {
       styleClass: raw['styleClass'] as string | undefined,
       visible: raw['visible'] as string | undefined,
       actions: parseActions(raw['actions']),
-      animation: raw['animation'] ? raw['animation'] as import('../models/Animation').Animation : undefined,
+      animation: raw['animation'] ? parseAnimation(raw['animation'] as Raw) : undefined,
       galleryConfig: raw['galleryConfig'] ? raw['galleryConfig'] as import('../models/GalleryConfig').GalleryConfig : undefined,
       dividerConfig: raw['dividerConfig'] ? raw['dividerConfig'] as import('../models/NativeDisplayNode').DividerConfig : undefined,
     };
@@ -171,7 +262,7 @@ function parseNode(raw: Raw): NativeDisplayNode {
     // Parse element actions the same way as containers so metadata gets
     // coerced and typed. (Casting the raw map used to skip that.)
     actions: parseActions(raw['actions']),
-    animation: raw['animation'] ? raw['animation'] as import('../models/Animation').Animation : undefined,
+    animation: raw['animation'] ? parseAnimation(raw['animation'] as Raw) : undefined,
     dividerConfig: raw['dividerConfig'] ? raw['dividerConfig'] as import('../models/NativeDisplayNode').DividerConfig : undefined,
     imageConfig: raw['imageConfig'] ? raw['imageConfig'] as import('../models/NativeDisplayNode').ImageConfig : undefined,
     htmlConfig: raw['htmlConfig'] ? raw['htmlConfig'] as import('../models/NativeDisplayNode').HtmlConfig : undefined,
@@ -182,7 +273,7 @@ function parseLayout(raw: Raw): import('../models/Layout').Layout {
   return {
     width: parseDimension(raw['width']),
     height: parseDimension(raw['height']),
-    aspectRatio: raw['aspectRatio'] != null ? Number(raw['aspectRatio']) : undefined,
+    aspectRatio: finiteNum(raw['aspectRatio']),
     offset: raw['offset'] ? raw['offset'] as import('../models/Layout').Offset : undefined,
     padding: raw['padding'] ? raw['padding'] as import('../models/Layout').Spacing : undefined,
     arrangement: raw['arrangement'] ? raw['arrangement'] as import('../models/Layout').ChildArrangement : undefined,
@@ -197,22 +288,22 @@ function parseStyle(raw: Raw): import('../models/Style').Style {
     fontWeight: raw['fontWeight'] as import('../models/enums').FontWeight | undefined,
     fontStyle: raw['fontStyle'] as import('../models/enums').FontStyle | undefined,
     lineHeight: raw['lineHeight'] != null ? parseTextDimension(raw['lineHeight']) : undefined,
-    letterSpacing: raw['letterSpacing'] != null ? Number(raw['letterSpacing']) : undefined,
+    letterSpacing: finiteNum(raw['letterSpacing']),
     textDecoration: raw['textDecoration'] as import('../models/enums').TextDecoration | undefined,
     textAlign: raw['textAlign'] as string | undefined,
-    maxLines: raw['maxLines'] != null ? Number(raw['maxLines']) : undefined,
+    maxLines: finiteNum(raw['maxLines']),
     overflow: raw['overflow'] as import('../models/enums').TextOverflow | undefined,
     textShadow: raw['textShadow'] ? raw['textShadow'] as import('../models/Style').TextShadow : undefined,
     textGradient: raw['textGradient'] ? raw['textGradient'] as import('../models/Style').TextGradient : undefined,
     background: raw['background'] ? raw['background'] as import('../models/Background').Background : undefined,
     backgroundColor: raw['backgroundColor'] as string | undefined,
     borderRadius: raw['borderRadius'] != null ? parseDimension(raw['borderRadius']) : undefined,
-    borderWidth: raw['borderWidth'] != null ? Number(raw['borderWidth']) : undefined,
+    borderWidth: finiteNum(raw['borderWidth']),
     borderColor: raw['borderColor'] as string | undefined,
     shadowColor: raw['shadowColor'] as string | undefined,
-    shadowRadius: raw['shadowRadius'] != null ? Number(raw['shadowRadius']) : undefined,
-    shadowOffsetX: raw['shadowOffsetX'] != null ? Number(raw['shadowOffsetX']) : undefined,
-    shadowOffsetY: raw['shadowOffsetY'] != null ? Number(raw['shadowOffsetY']) : undefined,
-    opacity: raw['opacity'] != null ? Number(raw['opacity']) : undefined,
+    shadowRadius: finiteNum(raw['shadowRadius']),
+    shadowOffsetX: finiteNum(raw['shadowOffsetX']),
+    shadowOffsetY: finiteNum(raw['shadowOffsetY']),
+    opacity: finiteNum(raw['opacity']),
   };
 }

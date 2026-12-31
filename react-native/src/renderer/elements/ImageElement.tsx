@@ -41,7 +41,7 @@ export const ImageElement = React.memo(function ImageElement({ node, resolvedSty
   const { height: rootHeight } = useRootSize();
   const lastTapAt = useRef<number>(0);
 
-  // Images can carry tap actions just like buttons (SDK-5862). Without this,
+  // Images can carry tap actions just like buttons. Without this,
   // an actionable image does nothing on RN - no event, no action.
   const clickAction = node.actions?.onClick;
   const doubleTapAction = node.actions?.onDoubleTap;

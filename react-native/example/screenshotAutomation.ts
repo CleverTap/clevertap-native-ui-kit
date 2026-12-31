@@ -96,6 +96,37 @@ export function parseAutomationUrl(url: string | null | undefined): AutomationRe
   return null;
 }
 
+// ─── Navigation deep link (test harness) ─────────────────────────────────────
+//
+//   ndautomation://screen?name=<screenKey>[&index=<n>]
+//     Switch to a tab (ct | bridge | browser | slots | banners | font | parity)
+//     and, for the config browser, jump straight to config `index` (0-based).
+//     Lets an external script drive carousel/ND test-case navigation on a
+//     simulator/emulator where tapping isn't available (parity with the event
+//     automation deep link). Inert unless such a URL is opened.
+
+export type NavRequest = { screen: string; index: number | null };
+
+/** Returns a NavRequest for `ndautomation://screen?...`, otherwise null. */
+export function parseNavUrl(url: string | null | undefined): NavRequest | null {
+  if (!url) return null;
+  const schemePrefix = `${AUTOMATION_SCHEME}://`;
+  const altSchemePrefix = `${AUTOMATION_SCHEME}:`;
+  let rest: string;
+  if (url.startsWith(schemePrefix)) rest = url.slice(schemePrefix.length);
+  else if (url.startsWith(altSchemePrefix)) rest = url.slice(altSchemePrefix.length);
+  else return null;
+
+  const q = rest.indexOf('?');
+  const host = q >= 0 ? rest.slice(0, q) : rest;
+  if (host !== 'screen') return null;
+  const params = parseQuery(q >= 0 ? rest.slice(q + 1) : '');
+  const screen = params.name?.trim();
+  if (!screen) return null;
+  const idx = Number(params.index);
+  return { screen, index: Number.isFinite(idx) ? idx : null };
+}
+
 function parseQuery(query: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (!query) return out;
@@ -148,6 +179,29 @@ export function subscribeAutomation(fn: AutomationListener): () => void {
   }
   return () => {
     if (listener === fn) listener = null;
+  };
+}
+
+// Navigation bus — same cold-start-safe pub/sub as the trigger bus above, but
+// for screen navigation. App.tsx publishes; the target screen subscribes.
+type NavListener = (request: NavRequest) => void;
+let navListener: NavListener | null = null;
+let navPending: NavRequest | null = null;
+
+export function triggerNav(request: NavRequest): void {
+  if (navListener) navListener(request);
+  else navPending = request;
+}
+
+export function subscribeNav(fn: NavListener): () => void {
+  navListener = fn;
+  if (navPending) {
+    const held = navPending;
+    navPending = null;
+    fn(held);
+  }
+  return () => {
+    if (navListener === fn) navListener = null;
   };
 }
 

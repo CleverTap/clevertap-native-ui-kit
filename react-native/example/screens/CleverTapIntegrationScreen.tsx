@@ -138,6 +138,21 @@ export function CleverTapIntegrationScreen(): React.ReactElement {
     onDisplayUnitClicked(unitId: string): void {
       appendLog(`Clicked unit: ${unitId}`);
     },
+    // Per-slide (gallery carousel) impression. Fires only for carousel units; the
+    // standalone native-display campaigns behind the canonical events don't render
+    // galleries, so this stays quiet for them — see the Carousel / Browser tabs
+    // for carousels that exercise it.
+    onNotificationSlideViewed(
+      unitId: string,
+      elementId: string,
+      index: number,
+      extras: Record<string, unknown>,
+    ): void {
+      appendLog(
+        `Slide Viewed: unit=${unitId} slide#${index} (${elementId}) ` +
+        `nd_lib=${extras.nd_lib_v_name}/${extras.nd_lib_v_code}`,
+      );
+    },
   };
 
   // The SDK routes a close button through onCustomAction(key="close", ...) with
