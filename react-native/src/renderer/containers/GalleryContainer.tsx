@@ -394,16 +394,18 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   // gallery never emits React duplicate-key warnings or mis-associates state.
   const keyExtractor = useMemo(() => makeSlideKeyExtractor(node.children), [node.children]);
 
-  // Fire FR8 per-slide impressions for a set of viewable indices. Impresses the
-  // focused (leading) slide, plus the whole visible set when the carousel is at
-  // its physical end OR every slide is visible at once (a non-scrollable gallery
-  // where all slides fit — they are all on screen, so all are "viewed"). Trailing
-  // peeked slides can never become leading, so the end case is how they impress.
-  // The bridge dedups by (unitId, index), so repeat calls are harmless.
+  // Fire FR8 per-slide impressions for a set of viewable indices. Impresses ONLY
+  // the focused (leading / settled) slide — the one the user is actually on —
+  // plus the whole visible tail group ONLY when the carousel is scrolled to its
+  // physical end (those trailing slides can never become leading). The end signal
+  // is scroll-position based (atPhysicalEndRef), NEVER "how many slides are
+  // visible": a wide viewport (e.g. landscape) can show slides the user has not
+  // settled on, and impressing those would fire Viewed for unseen slides on a
+  // mere rotation (SDK-6545). The bridge dedups by (unitId, index).
   const fireImpressions = useCallback((indices: number[]) => {
     if (indices.length === 0) return;
     const count = countRef.current;
-    const atEnd = atPhysicalEndRef.current || indices.length >= count;
+    const atEnd = atPhysicalEndRef.current;
     const handler = actionHandlerRef.current;
     const children = childrenRef.current;
     for (const i of slidesToImpress(indices, count, atEnd)) {
@@ -423,8 +425,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
       lastViewableRef.current = indices;
       fireImpressions(indices);
 
-      const atEnd = atPhysicalEndRef.current || indices.length >= count;
-      const idx = activeIndexFor(indices, count, atEnd);
+      const idx = activeIndexFor(indices, count, atPhysicalEndRef.current);
       if (idx == null) return;
       activeIndexRef.current = idx;
       // Only drive the dot/arrow STATE when chrome is shown; a chromeless gallery
