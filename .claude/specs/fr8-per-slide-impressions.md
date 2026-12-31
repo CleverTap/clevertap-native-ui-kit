@@ -1,6 +1,6 @@
 # FR8 — Per-slide impressions (gallery/carousel)
 
-**Status:** Android + iOS shipped (native 1.1.0); React Native 1.1.0 adds parity (this change — RN was the last platform). Flutter parity in flight (PR #98, not yet merged).
+**Status:** Shipped on all platforms — Android + iOS (native 1.1.0) and Flutter (1.1.0). React Native 1.1.0 adds parity (PR #99) — RN was the last platform.
 **Origin:** QA sheet SDK-6495, QA-47 — "Notification Viewed is per unit ({wzrk_id, wzrk_pivot}), no slide index; PRD FR8 asks for per-slide impressions."
 
 ## Problem
@@ -63,7 +63,7 @@ RN differs architecturally (FlatList-based gallery; dedup is an inline Set on th
   (parity with Android `ViewedSlidesTracker.remove`). New `pushElementViewedEvent(unitId, elementId,
   index)` — dedup-gates, builds + sanitizes identity extras, then calls the bound host wrapper's
   `pushDisplayUnitElementViewedEventForID(unitID, props)` if present (graceful no-op on older hosts
-  → requires `clevertap-react-native` 4.5.0+). Mirrors native reflection + min-version gate.
+  → requires `clevertap-react-native` 5.0.0+). Mirrors native reflection + min-version gate.
 - `handler/ActionHandler.ts`: `fireSlideViewed(elementId, index)` → `bridge.pushElementViewedEvent(...)`
   + `actionListener?.onNotificationSlideViewed?.(unitId, elementId, index, extras)`.
 - `listener/NativeDisplayActionListener.ts`: add `onNotificationSlideViewed?(unitId, elementId, index,
@@ -74,8 +74,8 @@ RN differs architecturally (FlatList-based gallery; dedup is an inline Set on th
   (when the last item is viewable, impress all visible trailing indices — parity with Flutter's
   `_impressSettled`). Reset the per-slide dedup + `activeIndex` on gallery node-identity change
   (parity SDK-6497) and on unmount.
-- Version/deps: `clevertap-react-native` floor `>=4.5.0` (adds `pushDisplayUnitElementViewedEventForID`);
-  RN SDK version → 1.1.0 / code 10100.
+- Version/deps: `clevertap-react-native` floor `>=5.0.0` (bundles Core SDK Android 9.0.0+ / iOS 7.9.2+,
+  which deliver `pushDisplayUnitElementViewedEventForID` end-to-end); RN SDK version → 1.1.0 / code 10100.
 - Tests: `slideViewedExtras` identity-only (no `action_*`, numeric `wzrk_index`, `nd_lib` via sanitize);
   per-slide dedup + reset; gallery FR8 fire + tail-group.
 

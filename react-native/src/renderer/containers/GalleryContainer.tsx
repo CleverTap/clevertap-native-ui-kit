@@ -320,7 +320,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     const current = activeIndexRef.current;
     let next = current - 1;
     // Wrapping from the first slide back to the last would otherwise animate a
-    // long forward rewind; jump instantly so the wrap reads as seamless (R1).
+    // long forward rewind; jump instantly so the wrap reads as seamless.
     let animated = true;
     if (next < 0) {
       if (!infiniteScroll) {
@@ -342,7 +342,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     const current = activeIndexRef.current;
     let next = current + 1;
     // Wrapping from the last slide to the first would otherwise animate a long
-    // backward rewind; jump instantly so the wrap reads as seamless (R1).
+    // backward rewind; jump instantly so the wrap reads as seamless.
     let animated = true;
     if (next >= count) {
       if (!infiniteScroll) {
@@ -394,14 +394,14 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   // gallery never emits React duplicate-key warnings or mis-associates state.
   const keyExtractor = useMemo(() => makeSlideKeyExtractor(node.children), [node.children]);
 
-  // Fire FR8 per-slide impressions for a set of viewable indices. Impresses ONLY
+  // Fire per-slide impressions for a set of viewable indices. Impresses ONLY
   // the focused (leading / settled) slide — the one the user is actually on —
   // plus the whole visible tail group ONLY when the carousel is scrolled to its
   // physical end (those trailing slides can never become leading). The end signal
   // is scroll-position based (atPhysicalEndRef), NEVER "how many slides are
   // visible": a wide viewport (e.g. landscape) can show slides the user has not
   // settled on, and impressing those would fire Viewed for unseen slides on a
-  // mere rotation (SDK-6545). The bridge dedups by (unitId, index).
+  // mere rotation. The bridge dedups by (unitId, index).
   const fireImpressions = useCallback((indices: number[]) => {
     if (indices.length === 0) return;
     const count = countRef.current;
@@ -673,7 +673,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
             : { paddingStart: contentPaddingStart, paddingEnd: contentPaddingEnd }
           : undefined
       }
-      // Always attached: per-slide impressions (FR8) need viewability even when
+      // Always attached: per-slide impressions need viewability even when
       // no dots/arrows are shown. The callback keeps a stable identity (see above).
       onViewableItemsChanged={onViewableItemsChanged}
       viewabilityConfig={VIEWABILITY_CONFIG}

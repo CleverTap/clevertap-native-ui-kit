@@ -47,7 +47,7 @@ export class ActionHandler {
   }
 
   /**
-   * Record a per-slide "Notification Viewed" (gallery slide impression, FR8).
+   * Record a per-slide "Notification Viewed" (gallery slide impression).
    *
    * Called by the gallery each time a slide settles into view. The bridge dedups
    * by (unitId, index) and records the new impression even before a CleverTap

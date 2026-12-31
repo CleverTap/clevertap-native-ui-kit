@@ -18,7 +18,7 @@ export interface NativeDisplayBridgeListener {
 const _viewedUnits = new Set<string>();
 
 /**
- * Per-slide impressions (gallery slide "Notification Viewed", FR8) that already
+ * Per-slide impressions (gallery slide "Notification Viewed") that already
  * fired in this JS context, keyed `` `${unitId}#${index}` ``. Parallel to
  * `_viewedUnits` but one entry per slide so each slide impresses at most once
  * per impression session. Cleared alongside the unit in `releaseViewedUnit`
@@ -244,7 +244,7 @@ export class NativeDisplayBridge {
    * Forget the per-slide impressions recorded for a unit so its gallery
    * re-impresses from scratch. Called by the gallery when its node identity
    * changes (native parity) — the unit-level `Notification Viewed` is left
-   * untouched, only the FR8 slide dedup is reset.
+   * untouched, only the slide dedup is reset.
    */
   resetSlideViewed(unitId: string): void {
     if (unitId) this._clearSlidesForUnit(unitId);
@@ -347,7 +347,7 @@ export class NativeDisplayBridge {
   }
 
   /**
-   * Push a per-slide "Notification Viewed" (gallery slide impression, FR8) to
+   * Push a per-slide "Notification Viewed" (gallery slide impression) to
    * CleverTap. Dedup-gated by `` `${unitId}#${index}` `` so each slide impresses
    * at most once per session; returns `true` when this call actually recorded a
    * new impression (so the caller can fire its host callback once), `false` when
@@ -355,7 +355,7 @@ export class NativeDisplayBridge {
    *
    * Uses the element-aware Core SDK method
    * `pushDisplayUnitElementViewedEventForID(unitID, additionalProperties)` when
-   * present (clevertap-react-native >= 4.5.0). On older hosts it degrades
+   * present (clevertap-react-native >= 5.0.0). On older hosts it degrades
    * gracefully: the impression is still deduped/tracked and the host callback
    * still fires, only the Core SDK event + version stamp aren't forwarded.
    */

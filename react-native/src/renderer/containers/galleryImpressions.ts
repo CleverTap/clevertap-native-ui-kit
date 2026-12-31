@@ -1,5 +1,5 @@
 /**
- * Pure helpers for gallery per-slide impressions (FR8) and active-index
+ * Pure helpers for gallery per-slide impressions and active-index
  * selection. Kept free of React / react-native imports so the settle logic can
  * be unit-tested in a plain node environment, mirroring the other pure gallery
  * helpers (galleryLayout, galleryKeys, boxDimensions).

@@ -44,14 +44,13 @@ export interface NativeDisplayActionListener {
   onDisplayUnitClicked?(unitId: string): void;
 
   /**
-   * Fired once per gallery slide the first time it becomes visible (FR8
-   * per-slide impression). `extras` is the identity-only, SDK-version-stamped
-   * map the SDK already sent to CleverTap ({ wzrk_element_id, wzrk_index,
-   * nd_lib_v_* }).
+   * Fired once per gallery slide the first time it becomes visible (per-slide
+   * impression). `extras` is the identity-only, SDK-version-stamped map the SDK
+   * already sent to CleverTap ({ wzrk_element_id, wzrk_index, nd_lib_v_* }).
    *
    * Do NOT push a slide "Notification Viewed" event yourself - the SDK already
    * does. This is just a heads-up for the host. Requires
-   * clevertap-react-native >= 4.5.0 for the Core SDK event to be delivered; on
+   * clevertap-react-native >= 5.0.0 for the Core SDK event to be delivered; on
    * older hosts this callback still fires but no Core SDK event is sent.
    */
   onNotificationSlideViewed?(

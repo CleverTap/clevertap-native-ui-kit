@@ -141,7 +141,7 @@ npx expo install @clevertap/native-display-sdk clevertap-react-native @clevertap
 
 - `@clevertap/clevertap-expo-plugin` sets up CleverTap's native pieces during
   `expo prebuild` (Podfile, Info.plist, AndroidManifest, lifecycle hooks).
-- `clevertap-react-native` must be `4.5.0` or newer.
+- `clevertap-react-native` must be `5.0.0` or newer.
 
 > **Already have CleverTap set up in your Expo app?** You only need
 > `@clevertap/native-display-sdk`. The plugin and the `app.json` block below are
@@ -441,10 +441,11 @@ const listener: NativeDisplayActionListener = {
 As with `onDisplayUnitViewed`, the SDK has already sent the event to CleverTap;
 the callback is only a notification for the host.
 
-> **Per-slide impressions need `clevertap-react-native` 4.5.0 or newer.** The
+> **Per-slide impressions need `clevertap-react-native` 5.0.0 or newer.** The
 > per-slide event is reported through the main CleverTap SDK's
-> `pushDisplayUnitElementViewedEventForID`, which first shipped in
-> `clevertap-react-native` 4.5.0. On an older host SDK, per-slide reporting is
+> `pushDisplayUnitElementViewedEventForID`, which is delivered end-to-end by the
+> Core SDK versions (Android 9.0.0+ / iOS 7.9.2+) bundled with
+> `clevertap-react-native` 5.0.0. On an older host SDK, per-slide reporting is
 > simply skipped - nothing crashes, and the carousel-level Notification Viewed
 > still fires as usual. This is the same minimum this package already requires
 > (see [Before you start](#before-you-start)).

@@ -179,7 +179,7 @@ Behaviour-relevant truths observed while implementing all four platforms:
   swipe/snap/autoscroll/arrow), attributed identity-only with `wzrk_element_id` + numeric `wzrk_index`,
   deduped per `(unitId, index)` per impression and reset on unit exit/re-entry. Android uses a
   `ViewedSlidesTracker`, iOS a process-level set + `pushSlideViewedEvent`; **RN** reports it through the
-  host SDK's `pushDisplayUnitElementViewedEventForID` (requires `clevertap-react-native` 4.5.0+;
+  host SDK's `pushDisplayUnitElementViewedEventForID` (requires `clevertap-react-native` 5.0.0+;
   graceful no-op below that), deduped via an inline Set on `NativeDisplayBridge`, fired from
   `GalleryContainer`'s `onViewableItemsChanged` with a tail-group at the physical end (parity with
   Flutter `_impressSettled`). RN surfaces each to the host via the `onNotificationSlideViewed(unitId,

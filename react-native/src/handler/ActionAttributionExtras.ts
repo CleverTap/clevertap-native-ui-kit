@@ -117,7 +117,7 @@ function spreadInto(out: Record<string, unknown>, source: Record<string, unknown
 
 /**
  * Build the identity-only extras for a per-slide "Notification Viewed"
- * (gallery slide impression, FR8). Unlike click attribution this carries NO
+ * (gallery slide impression). Unlike click attribution this carries NO
  * action / click metadata — just which slide was seen:
  *   - wzrk_element_id - the slide node's id
  *   - wzrk_index      - the slide's position in the gallery, as a NUMBER
