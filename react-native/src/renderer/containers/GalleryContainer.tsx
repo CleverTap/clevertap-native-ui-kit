@@ -209,20 +209,37 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   childrenRef.current = node.children;
   const actionHandlerRef = useRef(actionHandler);
   actionHandlerRef.current = actionHandler;
+  const isVerticalRef = useRef(isVertical);
+  isVerticalRef.current = isVertical;
+  // Whether the carousel is scrolled to its trailing (physical) end, derived
+  // from the real scroll position in onScroll — NOT from "the last slide is
+  // visible". A wide viewport (landscape) can show the last slide without being
+  // scrolled to the end; using visibility there wrongly impressed the whole tail
+  // group at once on rotation (SDK-6545).
+  const atPhysicalEndRef = useRef(false);
 
-  // Container dimensions
+  // Resolved border width (px). A border insets the content box exactly like
+  // padding in RN (children lay out inside the border), and with borderRadius the
+  // gallery clips to that box (overflow:hidden). So the slide-sizing math must
+  // subtract the border on both axes, or a bordered carousel sizes its slides to
+  // the full box and the slide bottoms get clipped by the border (SDK-6543).
+  const borderW = typeof nodeStyle.borderWidth === 'number' ? nodeStyle.borderWidth : 0;
+
+  // Container dimensions (content box = box − border on each axis).
   const containerWidth =
-    typeof layoutStyle.width === 'number' ? layoutStyle.width : rootWidth;
+    (typeof layoutStyle.width === 'number' ? layoutStyle.width : rootWidth) - borderW * 2;
   const containerHeight =
-    typeof layoutStyle.height === 'number' ? layoutStyle.height : rootHeight;
+    (typeof layoutStyle.height === 'number' ? layoutStyle.height : rootHeight) - borderW * 2;
 
   // Carousel content box (inside the gallery's own padding), resolved in pixels.
   // This is the reference every per-slide percent width resolves against in
   // free_flow — honouring aspectRatio on the root (guide §6). It is handed to
   // slides through ParentSizeContext so a % width never collapses.
   const pad = layout.padding ? resolveSpacingStyle(layout.padding) : null;
-  const padH = pad ? pad.paddingLeft + pad.paddingRight : 0;
-  const padV = pad ? pad.paddingTop + pad.paddingBottom : 0;
+  // Border insets the content box like padding, so include it on both axes
+  // (SDK-6543) — otherwise slides size to the full box and clip at the border.
+  const padH = (pad ? pad.paddingLeft + pad.paddingRight : 0) + borderW * 2;
+  const padV = (pad ? pad.paddingTop + pad.paddingBottom : 0) + borderW * 2;
   const carousel = resolveCarouselContent(layout, rootWidth, rootHeight, padH, padV);
   // free_flow per-slide % resolves against the carousel content box LESS one
   // inter-item gap, so e.g. two 50% slides + the gap between them fit exactly
@@ -383,17 +400,43 @@ export const GalleryContainer = React.memo(function GalleryContainer({
       // that rule; the bridge dedups by (unitId, index) so repeats are harmless.
       const handler = actionHandlerRef.current;
       const children = childrenRef.current;
-      for (const i of slidesToImpress(indices, count)) {
+      const atEnd = atPhysicalEndRef.current;
+      for (const i of slidesToImpress(indices, count, atEnd)) {
         const child = children[i];
         if (child) handler.fireSlideViewedEvent(child.id, i);
       }
 
-      const idx = activeIndexFor(indices, count);
+      const idx = activeIndexFor(indices, count, atEnd);
       if (idx == null) return;
       activeIndexRef.current = idx;
       // Only drive the dot/arrow STATE when chrome is shown; a chromeless gallery
       // still fires impressions above but avoids a re-render on every scroll frame.
       if (tracksViewabilityRef.current) setActiveIndex(idx);
+    },
+    [],
+  );
+
+  // Track whether the carousel is scrolled to its physical (trailing) end from
+  // the real scroll geometry. This gates the tail-group impression + final-dot
+  // activation (SDK-6545): a rotation that merely makes the last slide visible
+  // does not scroll, so this stays false and the whole tail isn't impressed at
+  // once. Requires scrollable content — when everything fits there is no end to
+  // settle at. Stable identity (deps []); reads orientation via the ref.
+  const onScroll = useCallback(
+    (e: {
+      nativeEvent: {
+        contentOffset: { x: number; y: number };
+        layoutMeasurement: { width: number; height: number };
+        contentSize: { width: number; height: number };
+      };
+    }) => {
+      const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+      const vert = isVerticalRef.current;
+      const offset = vert ? contentOffset.y : contentOffset.x;
+      const viewport = vert ? layoutMeasurement.height : layoutMeasurement.width;
+      const content = vert ? contentSize.height : contentSize.width;
+      const scrollable = content > viewport + 1;
+      atPhysicalEndRef.current = scrollable && offset + viewport >= content - 1;
     },
     [],
   );
@@ -602,6 +645,8 @@ export const GalleryContainer = React.memo(function GalleryContainer({
       // no dots/arrows are shown. The callback keeps a stable identity (see above).
       onViewableItemsChanged={onViewableItemsChanged}
       viewabilityConfig={VIEWABILITY_CONFIG}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
       initialScrollIndex={initialPage > 0 ? initialPage : undefined}
       getItemLayout={getItemLayout}
       // free_flow has no getItemLayout (slides have individual widths), so a
