@@ -47,6 +47,18 @@ const VALID_EASINGS = new Set<string>([
  *                                      'ease_out' default (unchanged, no warn)
  * Never throws on an unrecognized value.
  */
+/**
+ * Coerce a backend value to a finite number, or `undefined` when it isn't one
+ * (e.g. a non-numeric string like "fast"). Keeps a bad value from reaching the
+ * renderer as NaN — the field just falls back to its default. This is the
+ * invalid-value resilience contract: a malformed field degrades, never breaks.
+ */
+function finiteNum(v: unknown): number | undefined {
+  if (v == null) return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function parseAnimation(raw: Raw): Animation {
   const rawType = raw['type'];
   let type: AnimationType;
@@ -79,8 +91,8 @@ function parseAnimation(raw: Raw): Animation {
 
   return {
     type,
-    duration: raw['duration'] != null ? Number(raw['duration']) : undefined,
-    delay: raw['delay'] != null ? Number(raw['delay']) : undefined,
+    duration: finiteNum(raw['duration']),
+    delay: finiteNum(raw['delay']),
     easing,
   };
 }
@@ -261,7 +273,7 @@ function parseLayout(raw: Raw): import('../models/Layout').Layout {
   return {
     width: parseDimension(raw['width']),
     height: parseDimension(raw['height']),
-    aspectRatio: raw['aspectRatio'] != null ? Number(raw['aspectRatio']) : undefined,
+    aspectRatio: finiteNum(raw['aspectRatio']),
     offset: raw['offset'] ? raw['offset'] as import('../models/Layout').Offset : undefined,
     padding: raw['padding'] ? raw['padding'] as import('../models/Layout').Spacing : undefined,
     arrangement: raw['arrangement'] ? raw['arrangement'] as import('../models/Layout').ChildArrangement : undefined,
@@ -276,22 +288,22 @@ function parseStyle(raw: Raw): import('../models/Style').Style {
     fontWeight: raw['fontWeight'] as import('../models/enums').FontWeight | undefined,
     fontStyle: raw['fontStyle'] as import('../models/enums').FontStyle | undefined,
     lineHeight: raw['lineHeight'] != null ? parseTextDimension(raw['lineHeight']) : undefined,
-    letterSpacing: raw['letterSpacing'] != null ? Number(raw['letterSpacing']) : undefined,
+    letterSpacing: finiteNum(raw['letterSpacing']),
     textDecoration: raw['textDecoration'] as import('../models/enums').TextDecoration | undefined,
     textAlign: raw['textAlign'] as string | undefined,
-    maxLines: raw['maxLines'] != null ? Number(raw['maxLines']) : undefined,
+    maxLines: finiteNum(raw['maxLines']),
     overflow: raw['overflow'] as import('../models/enums').TextOverflow | undefined,
     textShadow: raw['textShadow'] ? raw['textShadow'] as import('../models/Style').TextShadow : undefined,
     textGradient: raw['textGradient'] ? raw['textGradient'] as import('../models/Style').TextGradient : undefined,
     background: raw['background'] ? raw['background'] as import('../models/Background').Background : undefined,
     backgroundColor: raw['backgroundColor'] as string | undefined,
     borderRadius: raw['borderRadius'] != null ? parseDimension(raw['borderRadius']) : undefined,
-    borderWidth: raw['borderWidth'] != null ? Number(raw['borderWidth']) : undefined,
+    borderWidth: finiteNum(raw['borderWidth']),
     borderColor: raw['borderColor'] as string | undefined,
     shadowColor: raw['shadowColor'] as string | undefined,
-    shadowRadius: raw['shadowRadius'] != null ? Number(raw['shadowRadius']) : undefined,
-    shadowOffsetX: raw['shadowOffsetX'] != null ? Number(raw['shadowOffsetX']) : undefined,
-    shadowOffsetY: raw['shadowOffsetY'] != null ? Number(raw['shadowOffsetY']) : undefined,
-    opacity: raw['opacity'] != null ? Number(raw['opacity']) : undefined,
+    shadowRadius: finiteNum(raw['shadowRadius']),
+    shadowOffsetX: finiteNum(raw['shadowOffsetX']),
+    shadowOffsetY: finiteNum(raw['shadowOffsetY']),
+    opacity: finiteNum(raw['opacity']),
   };
 }

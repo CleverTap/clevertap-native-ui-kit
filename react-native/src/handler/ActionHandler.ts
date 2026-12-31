@@ -49,10 +49,13 @@ export class ActionHandler {
   /**
    * Record a per-slide "Notification Viewed" (gallery slide impression, FR8).
    *
-   * Called by the gallery each time a slide settles into view. The bridge
-   * dedups by (unitId, index), so repeat / mid-scroll fires are harmless. The
-   * host callback + analytics heads-up fire only when the bridge actually
-   * recorded a new impression, so the host sees each slide at most once.
+   * Called by the gallery each time a slide settles into view. The bridge dedups
+   * by (unitId, index) and records the new impression even before a CleverTap
+   * instance is bound, so the host callback fires exactly once per slide. When
+   * there is no bridge at all — a unit with no id (raw-JSON / preview render) —
+   * nothing fires: there is no unit to attribute and no persistent store to dedup
+   * against, matching the unit-level Notification Viewed path, which also no-ops
+   * without a unit id.
    */
   fireSlideViewedEvent(elementId: string, index: number): void {
     const fired = this.bridge?.pushElementViewedEvent?.(this.unitId, elementId, index) ?? false;
@@ -65,7 +68,7 @@ export class ActionHandler {
   /**
    * Forget the per-slide impressions recorded for this unit so the gallery
    * re-impresses its slides from scratch. Called when the gallery node identity
-   * changes (parity SDK-6497) or on unmount.
+   * changes (native parity) or on unmount.
    */
   resetSlideImpressions(): void {
     this.bridge?.resetSlideViewed?.(this.unitId);

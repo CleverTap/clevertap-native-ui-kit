@@ -91,7 +91,7 @@ export function effectiveItemsPerView(config: GalleryConfig | undefined): number
 
 /**
  * The main-axis extent a free_flow slide's own `percent` / `match_parent` size
- * should resolve against (parity with native `slideMainAxisDp`, SDK-6499):
+ * should resolve against (parity with native `slideMainAxisDp`):
  *  - `match_parent` or `percent >= 100` → the FULL carousel extent, so a hero /
  *    edge-to-edge slide fills the viewport at rest with no spacing-sized strip.
  *  - `percent < 100` → the carousel extent LESS one inter-item gap, so e.g. two

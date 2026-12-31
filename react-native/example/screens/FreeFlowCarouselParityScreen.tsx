@@ -16,7 +16,7 @@ const PARITY_CONFIG = require('../configs/carousel_parity.json') as Record<strin
 // and Banner screens).
 const PARITY_UNIT_ID = 'parity-carousel-demo';
 
-// Dashboard-style free_flow carousel parity demo for SDK-6462 (W8).
+// Dashboard-style free_flow carousel parity demo.
 // Loads the shared canonical config through the bridge and renders it with the
 // SDK's NativeDisplayView, matching how the native/Flutter samples render it.
 export function FreeFlowCarouselParityScreen(): React.ReactElement {
@@ -47,7 +47,7 @@ export function FreeFlowCarouselParityScreen(): React.ReactElement {
         <Text style={styles.title}>Free-flow Carousel Parity</Text>
         <Text style={styles.subtitle}>
           Dashboard-style free_flow carousel rendered from the shared canonical
-          config (SDK-6462).
+          config.
         </Text>
       </View>
 

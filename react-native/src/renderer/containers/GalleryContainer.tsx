@@ -215,14 +215,19 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   // from the real scroll position in onScroll — NOT from "the last slide is
   // visible". A wide viewport (landscape) can show the last slide without being
   // scrolled to the end; using visibility there wrongly impressed the whole tail
-  // group at once on rotation (SDK-6545).
+  // group at once on rotation.
   const atPhysicalEndRef = useRef(false);
+  // The viewable indices from the last viewability pass, so a scroll settle
+  // (onMomentumScrollEnd) can re-run the impression rule even when the viewable
+  // set itself didn't change on reaching the end (e.g. a fling straight to the
+  // physical end — viewability settled before onScroll flipped the end flag).
+  const lastViewableRef = useRef<number[]>([]);
 
   // Resolved border width (px). A border insets the content box exactly like
   // padding in RN (children lay out inside the border), and with borderRadius the
   // gallery clips to that box (overflow:hidden). So the slide-sizing math must
   // subtract the border on both axes, or a bordered carousel sizes its slides to
-  // the full box and the slide bottoms get clipped by the border (SDK-6543).
+  // the full box and the slide bottoms get clipped by the border.
   const borderW = typeof nodeStyle.borderWidth === 'number' ? nodeStyle.borderWidth : 0;
 
   // Container dimensions (content box = box − border on each axis).
@@ -237,7 +242,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   // slides through ParentSizeContext so a % width never collapses.
   const pad = layout.padding ? resolveSpacingStyle(layout.padding) : null;
   // Border insets the content box like padding, so include it on both axes
-  // (SDK-6543) — otherwise slides size to the full box and clip at the border.
+  // — otherwise slides size to the full box and clip at the border.
   const padH = (pad ? pad.paddingLeft + pad.paddingRight : 0) + borderW * 2;
   const padV = (pad ? pad.paddingTop + pad.paddingBottom : 0) + borderW * 2;
   const carousel = resolveCarouselContent(layout, rootWidth, rootHeight, padH, padV);
@@ -262,8 +267,11 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     // Vertical gallery: items fill the width; itemsPerView is how many show
     // along the scroll axis.
     if (mode === 'free_flow_grid' && columns > 1) {
-      // Grid: fit `columns` items per row
-      itemWidth = (containerWidth - spacing * (columns - 1)) / columns;
+      // Grid: fit `columns` items per row across the carousel CONTENT width
+      // (inside the gallery's own padding + border), consistent with the
+      // horizontal grid path — using the full container width would ignore the
+      // gallery padding and overflow the row.
+      itemWidth = gridItemMainSize(carousel.width, spacing, columns);
     } else {
       itemWidth = containerWidth;
     }
@@ -386,6 +394,24 @@ export const GalleryContainer = React.memo(function GalleryContainer({
   // gallery never emits React duplicate-key warnings or mis-associates state.
   const keyExtractor = useMemo(() => makeSlideKeyExtractor(node.children), [node.children]);
 
+  // Fire FR8 per-slide impressions for a set of viewable indices. Impresses the
+  // focused (leading) slide, plus the whole visible set when the carousel is at
+  // its physical end OR every slide is visible at once (a non-scrollable gallery
+  // where all slides fit — they are all on screen, so all are "viewed"). Trailing
+  // peeked slides can never become leading, so the end case is how they impress.
+  // The bridge dedups by (unitId, index), so repeat calls are harmless.
+  const fireImpressions = useCallback((indices: number[]) => {
+    if (indices.length === 0) return;
+    const count = countRef.current;
+    const atEnd = atPhysicalEndRef.current || indices.length >= count;
+    const handler = actionHandlerRef.current;
+    const children = childrenRef.current;
+    for (const i of slidesToImpress(indices, count, atEnd)) {
+      const child = children[i];
+      if (child) handler.fireSlideViewedEvent(child.id, i);
+    }
+  }, []);
+
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
       const indices = viewableItems
@@ -394,18 +420,10 @@ export const GalleryContainer = React.memo(function GalleryContainer({
       if (indices.length === 0) return;
       const count = countRef.current;
 
-      // FR8 per-slide impressions: fire the focused (leading) slide as it
-      // settles, plus the whole visible tail group at the physical end (those
-      // trailing peeked slides can never become leading). slidesToImpress encodes
-      // that rule; the bridge dedups by (unitId, index) so repeats are harmless.
-      const handler = actionHandlerRef.current;
-      const children = childrenRef.current;
-      const atEnd = atPhysicalEndRef.current;
-      for (const i of slidesToImpress(indices, count, atEnd)) {
-        const child = children[i];
-        if (child) handler.fireSlideViewedEvent(child.id, i);
-      }
+      lastViewableRef.current = indices;
+      fireImpressions(indices);
 
+      const atEnd = atPhysicalEndRef.current || indices.length >= count;
       const idx = activeIndexFor(indices, count, atEnd);
       if (idx == null) return;
       activeIndexRef.current = idx;
@@ -418,7 +436,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
 
   // Track whether the carousel is scrolled to its physical (trailing) end from
   // the real scroll geometry. This gates the tail-group impression + final-dot
-  // activation (SDK-6545): a rotation that merely makes the last slide visible
+  // activation: a rotation that merely makes the last slide visible
   // does not scroll, so this stays false and the whole tail isn't impressed at
   // once. Requires scrollable content — when everything fits there is no end to
   // settle at. Stable identity (deps []); reads orientation via the ref.
@@ -441,8 +459,17 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     [],
   );
 
+  // Re-run impressions when scrolling settles. A fling straight to the physical
+  // end can settle with the same viewable set it had mid-fling, so
+  // onViewableItemsChanged never re-fires there; without this the last slide's
+  // tail-group impression would be lost (it's impressed here once atPhysicalEnd
+  // has flipped true on settle). Dedup makes the repeat harmless.
+  const onMomentumScrollEnd = useCallback(() => {
+    fireImpressions(lastViewableRef.current);
+  }, [fireImpressions]);
+
   // Reset per-slide impression dedup + active index when the gallery node
-  // identity changes (parity SDK-6497), so a swapped-in gallery re-impresses its
+  // identity changes (native parity), so a swapped-in gallery re-impresses its
   // slides and restarts at its initial page. Guarded so it does not run on the
   // first mount (nothing to reset yet).
   const prevNodeIdRef = useRef(node.id);
@@ -452,6 +479,10 @@ export const GalleryContainer = React.memo(function GalleryContainer({
     actionHandlerRef.current.resetSlideImpressions();
     activeIndexRef.current = initialPage;
     setActiveIndex(initialPage);
+    // A swapped-in gallery starts not-at-end; clear the stale physical-end flag
+    // so the new config's first viewability pass can't impress its tail before
+    // onScroll recomputes it for the new content.
+    atPhysicalEndRef.current = false;
   }, [node.id, initialPage]);
 
   // On unmount, drop this unit's per-slide impressions so a later remount
@@ -485,7 +516,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
       );
       // free_flow: each slide resolves its OWN percent / match_parent size against
       // a per-slide reference so a 100% (or match_parent) slide fills the carousel
-      // edge-to-edge with no spacing strip (SDK-6499), while a <100% slide still
+      // edge-to-edge with no spacing strip, while a <100% slide still
       // reserves one inter-item gap. Main axis = width (horizontal) / height
       // (vertical); the cross axis keeps the gap-reserved carousel extent.
       if (mode === 'free_flow') {
@@ -647,6 +678,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
       viewabilityConfig={VIEWABILITY_CONFIG}
       onScroll={onScroll}
       scrollEventThrottle={16}
+      onMomentumScrollEnd={onMomentumScrollEnd}
       initialScrollIndex={initialPage > 0 ? initialPage : undefined}
       getItemLayout={getItemLayout}
       // free_flow has no getItemLayout (slides have individual widths), so a
@@ -661,7 +693,7 @@ export const GalleryContainer = React.memo(function GalleryContainer({
 
   // free_flow slides size themselves against the carousel content box. That box
   // is provided per-slide in renderItem (so a 100% / match_parent slide fills the
-  // carousel edge-to-edge while a <100% slide reserves one gap — SDK-6499), so
+  // carousel edge-to-edge while a <100% slide reserves one gap), so
   // there is no list-level ParentSizeProvider here. The other modes force the
   // slide size via the item wrapper, keeping snapping unchanged.
   const carouselList = flatList;

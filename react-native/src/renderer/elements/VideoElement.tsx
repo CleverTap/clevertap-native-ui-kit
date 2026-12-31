@@ -14,7 +14,7 @@ interface VideoElementProps {
 }
 
 // Allow any URL that has a scheme, including custom deeplinks (myapp://, etc.),
-// like the native SDKs do (SDK-5859). We only require a valid scheme followed by
+// like the native SDKs do. We only require a valid scheme followed by
 // ':', which drops junk like "www.google.com" that can't be opened anyway.
 function isValidUrlScheme(url: string): boolean {
   return /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url.trim());

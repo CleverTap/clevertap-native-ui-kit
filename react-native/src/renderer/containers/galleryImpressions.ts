@@ -19,7 +19,7 @@
  * scrolled to its trailing edge), NOT from "the last slide is visible": a wide
  * viewport (e.g. landscape) can show the last slide without the carousel being
  * scrolled to the end, and treating that as the physical end wrongly impresses
- * the whole tail at once on rotation (SDK-6545).
+ * the whole tail at once on rotation.
  *
  * The caller dedups per (unit, index), so returning an index more than once
  * across calls is harmless.

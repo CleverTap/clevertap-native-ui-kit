@@ -267,8 +267,9 @@ which records the impression on the backend.
 > It is deduped per `(unitId, slideIndex)` per impression (a per-slide Set beside
 > the unit-level `_viewedUnits`), reset when the gallery unmounts or its node
 > identity changes. Per-slide reporting requires `clevertap-react-native`
-> 4.5.0+; on older hosts `pushDisplayUnitElementViewedEventForID` is absent, so
-> the call is a graceful no-op and only the unit-level viewed above fires.
+> 5.0.0+ (CleverTap Core Android 9.0.0+ / iOS 7.9.2+); on older hosts
+> `pushDisplayUnitElementViewedEventForID` is absent, so the call is a graceful
+> no-op and only the unit-level viewed above fires.
 
 ### Step 11 - construct the action handler
 
